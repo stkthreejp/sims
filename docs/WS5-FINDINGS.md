@@ -6,6 +6,8 @@ push restarts the test apps), except real blockers which ship immediately.
 
 Statuses: `LOGGED` → `DECIDED` (disposition agreed) → `IN BATCH` → `DEPLOYED` → `VERIFIED`.
 
+*Status lines refreshed 2026-12-02 against git history. Current Part A **configuration** state (what's set up on staging vs. still missing) lives in `docs/GO-LIVE-UNIFIED-PLAN.md` §WS5.*
+
 ## Batch 1 (shipped 2026-07-02)
 
 - **F1 DEPLOYED (backend enforcement)** — program Add/Update-LOB rejects a LOB the carrier
@@ -29,11 +31,26 @@ Deferred: full Binder (F2 end-state), F9b (agent doc attachments), F10 (CreatePa
 - **F9a DEPLOYED** — agent compliance rework: E&O limit + insurance-company fields, Broker
   Agreement continuous flag, and **multiple state licenses** (collection). See F9 below.
 
+## Batch 3 (shipped 2026-07-05 → 2026-07-13)
+
+- **F12 DEPLOYED** — Company License registry (b810acc), SL setup references a company
+  license (ac5f919), CSV bulk import (2d68522).
+- **F13 + F14 DEPLOYED** — policy-number token picker + Vehicles repeat block (c91461d).
+- **F15 (part 1) DEPLOYED** — SL setup shows the payee read-only from the linked fee (ac5f919).
+- **F16 DEPLOYED** — policy forms authored in the Doc Library (54e3ffc).
+
+## Post-batch fixes (2026-08-01 → 2026-08-06, from the 2026-07-24 Part A readiness pass)
+
+- **F15 completed** — dead SL-setup payee/vendor UI removed (1406470).
+- **F17 DEPLOYED** — duplicate fee code returns a clean 400 instead of a 500 (bc35c20).
+- **F18 DEPLOYED** — SL stamping-wording merge tags + post-bind diligent-search/affidavit tasks
+  (21c8117, 39ab3b6, tests c3e4f17).
+
 ---
 
 ## F1 — Program Add-LOB ignores the carrier's declared lines of business
 
-**Status: DECIDED (Option A) — queued for fix batch**
+**Status: DEPLOYED (backend, Batch 1, 2026-07-02) — frontend Add-LOB dropdown filter still open (WS5-R Batch 3 A3.5)**
 
 Found during Phase 1. The "Add line of business" picker under a program carrier offers
 every active LOB; the carrier's own LOB capability list (`CarrierLineOfBusiness`, set on
@@ -53,7 +70,7 @@ carrier writes; program setup deploys a subset of it.
 
 ## F2 — Program setup carries carrier detail; should be spine-only
 
-**Status: DECIDED in principle — scope below to confirm; larger item, likely its own batch**
+**Status: Interim DEPLOYED (Batch 1, 2026-07-02 — YOA derived from each transaction's effective year); full Binder entity post-UAT (plan WS14). See the REFRAME below.**
 
 Found during Phase 1. The program-carrier-LOB dialog asks for **payment terms and the
 five London/BDX fields** (UMR, section, class of business, risk code, insurance type)
@@ -107,7 +124,7 @@ data that changes at renewal. Proposed richer model:
 - Ties to existing `CarrierCommission` effective-dating — a binder renewal that changes
   commission should line up with a new commission effective row.
 - **Status: DECIDED (2026-07-02) — interim now, full binder post-UAT.**
-  - **Interim (queued for batch):** derive **YOA from the transaction/policy effective
+  - **Interim (DEPLOYED, Batch 1):** derive **YOA from the transaction/policy effective
     year** in the BDX export (drop the hand-keyed `yearOfAccount` static and remove it
     from the F7 readiness statics); keep UMR/section/class/risk on the profile (or PCL)
     as-is so WS5 setup proceeds. No new schema.
@@ -118,7 +135,7 @@ data that changes at renewal. Proposed richer model:
 
 ## F6 — Additional-interest rate: amount fields not gated by charge method
 
-**Status: DECIDED — queued for fix batch (small)**
+**Status: DEPLOYED (Batch 1, 2026-07-02)**
 
 Found during Phase 2. The AI-rate form (CarrierDetailPage) shows both Per-Interest and
 Blanket amount inputs regardless of the selected charge method, and the backend
@@ -135,7 +152,7 @@ only checks the *required* amount is present, not that the *other* is absent.
 
 ## F7 — BDX profile can never reach "Ready for Export" (required columns/mapping have no UI)
 
-**Status: DECIDED (Option A) — queued; borderline-blocker (Phase 7 checklist item)**
+**Status: DEPLOYED (Batch 1, 2026-07-02) — readiness = required tabs + statics; required-columns/mapping dropped**
 
 Found during Phase 7 ("how do you even satisfy the required columns?"). The readiness
 computation counts four groups: Required Tabs, **Required Columns** (3 fixed London
@@ -156,8 +173,6 @@ real Static Values (UMR, coverholder PIN, YOA/coverholderName-with-default), whi
 achievable and meaningful.
 
 ---
-
-*(next finding goes here)*
 
 ## F3 — BLOCKER: can't assign rating plan to a program set up after the rate version's inception
 
@@ -222,7 +237,7 @@ AND plpgsql trigger. Any semantic change to one must change both.
 
 ## F8 — Reconciliation is optional (not part of SMM's London cycle); drop the decorative flag
 
-**Status: DECIDED — no functional fix needed; minor cleanup queued**
+**Status: DECIDED — no functional fix needed; T14 marked optional; flag-removal cleanup still open (plan WS7, P2)**
 
 Confirmed during Phase 7. SMM generates BOTH the BDX and Account Current from the same
 frozen snapshot (same SOT → they tie out by construction) and sends both to London,
@@ -298,7 +313,7 @@ implement the direct-payable branch when WS11 disbursements are built.
 
 ## F11 — Intermediaries admin: prefer top/bottom layout over left/right
 
-**Status: DECIDED — queued for batch (small, frontend-only)**
+**Status: DEPLOYED (Batch 1, 2026-07-02)**
 
 Found during Intermediary setup. `IntermediariesAdminPage` uses a two-column
 `grid grid-cols-[320px_1fr]` (list left, details right, line ~358). Change to a stacked
@@ -310,7 +325,7 @@ row or a slim table) — confirm during implementation. No API/schema change.
 
 ## F12 — Company license module (store SMM/Jeremiah SL licenses once, pick in SL setup)
 
-**Status: LOGGED — feature; recommend post-Gate-A (reduces re-entry, not a launch blocker)**
+**Status: DEPLOYED (2026-07-05/13) — registry (b810acc), SL setup references a company license and auto-fills broker/license (ac5f919), CSV bulk import (2d68522). 52 licenses imported on staging (verified 2026-11-23).**
 
 Today `SurplusLinesStateSetup` re-captures the filing broker/license per state
 (`FilingBrokerName`, `LicenseNumber`, `LicenseState`, broker address) — the same SMM /
@@ -323,7 +338,7 @@ Pairs with the SL-setup cleanup in F15.
 
 ## F13 — Policy-number format: add a token picker (don't make users memorize tags)
 
-**Status: DECIDED — queued for batch (frontend-only)**
+**Status: DEPLOYED (c91461d, 2026-07-05)**
 
 `PolicyNumbersAdminPage` Format / Term-suffix are bare text inputs (line ~240/249) with a
 live preview but no list of available tokens. Add clickable token chips
@@ -334,7 +349,7 @@ that insert at the cursor. No API/schema change.
 
 ## F14 — Template builder: add a Vehicles repeat block for Auto PD schedules
 
-**Status: DECIDED — queued for batch (small backend + data wiring)**
+**Status: DEPLOYED (c91461d, 2026-07-05)**
 
 Repeat blocks already exist (`{{#Block}}…{{/Block}}` in `DocumentMergeService`; picker in
 `TemplateEditor`) with Equipment / AdditionalInterests / PolicyForms blocks. Auto PD needs a
@@ -347,7 +362,7 @@ data builder. Confirm the `Vehicle` entity fields during implementation.
 
 ## F15 — Surplus Lines setup has a second, vestigial payee (fee engine is the payee SOT)
 
-**Status: DECIDED (fee setup = SOT, per Jeremiah) — treatment TBD, queued**
+**Status: DEPLOYED — part 1 (ac5f919, 2026-07-05): the SL setup shows the SL-tax payee read-only from the linked fee. Part 2 (1406470, 2026-08-01): a code trace confirmed nothing reads `CreateFilingPayable`, `StatePayeeId`, `FilingPayeeId`, or the filing frequency/method/portal/due-day/terms fields, so the whole "Filing handling" payee/vendor block was removed from the admin UI. The DB columns are dormant; drop them in a cleanup migration (plan WS12, P2). Kept and still in use: license/broker identity (feeds the BDX SL-broker columns), diligent-search/affidavit flags and wording (see F18).**
 
 The **fee engine is the source of truth** for both the SL tax amount and the payee:
 `FeeCalculationService` computes the tax (a `FeeDefinition` with `FeeCategory="Tax"` +
@@ -391,6 +406,38 @@ optional `DocumentTemplateId` to `PolicyFormTemplate` (or the package-form), a r
 that resolves the linked template, and a frontend "authored template" mode that picks a
 Policy-scoped Doc Library template instead of uploading. Reuses DocumentMergeService +
 the existing tag/repeat registry (incl. the new Vehicles block from F14).
+
+---
+
+## F17 — Duplicate fee code surfaces as a 500
+
+**Status: DEPLOYED (bc35c20, 2026-08-06)**
+
+Found in the 2026-07-24 create-path wall-check (Phase 4 prep). `FeeAdminService.CreateDefinitionAsync`
+validated the category and ledger account but had no duplicate-code check, so re-entering an
+existing code (e.g. `TX_SL_TAX`) hit the `(TenantId, Code)` unique index and the 23505 came back
+as a generic 500 toast. **Fix:** pre-check the code and return `DUPLICATE_CODE` (400) with a clear
+message; regression test in `FeeAdminProgramScopeTests`.
+
+---
+
+## F18 — SL stamping wording and diligent-search/affidavit flags were stored but did nothing
+
+**Status: DEPLOYED (21c8117, 39ab3b6; tests c3e4f17 — 2026-08-01/06)**
+
+Found in the 2026-08-01 SL setup review (same pass as F15 part 2). `StampingWording` /
+`RequiredNoticeText` weren't wired to any document, and `DiligentSearchRequired` /
+`AffidavitRequired` drove no behavior. Decision (Jeremiah): keep them and make them work.
+- **Wording → merge tags:** `{{SurplusLines.StampingWording}}` and `{{SurplusLines.RequiredNotice}}`
+  render the wording of the SL setup matching the policy's filing state (+ program/carrier/LOB
+  scope, most-specific wins, as of the policy effective date). One SL-disclosure form now works
+  for every state. Registered in the template builder under "Surplus Lines".
+- **Flags → post-bind tasks:** on bind, each flag set on the resolved state setup queues a
+  "Surplus Lines - Diligent Search" / "Surplus Lines - Affidavit" task for the Assistant UW,
+  linked to the policy transaction.
+- Resolution is shared via `SurplusLinesSetupResolver` (`backend/src/SIMS.Application/Common`).
+- These tasks are follow-ups, **not** a bind blocker — the diligent-effort bind blocker is still
+  open (plan WS12).
 
 ---
 
