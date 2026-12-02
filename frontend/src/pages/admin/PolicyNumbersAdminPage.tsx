@@ -348,7 +348,7 @@ export function PolicyNumbersAdminPage() {
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 items-end gap-2 border-b p-4 md:grid-cols-[minmax(150px,1.5fr)_minmax(180px,1.8fr)_minmax(160px,1.3fr)_minmax(140px,1fr)_80px_76px_auto]" style={{ borderColor: 'var(--line-2)', background: 'var(--surface-2)' }}>
+          <div className="grid grid-cols-1 items-end gap-2 border-b p-4 sm:grid-cols-2 lg:grid-cols-3" style={{ borderColor: 'var(--line-2)', background: 'var(--surface-2)' }}>
             <label className="block">
               <span className="sims-field-label">Program</span>
               <select value={assignmentForm.programConfigurationId ?? ''} onChange={(e) => setAssignmentForm((f) => ({ ...f, programConfigurationId: e.target.value || undefined, carrierId: '', state: '' }))} className="sims-select">
