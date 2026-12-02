@@ -1,6 +1,6 @@
 # SIMS — Unified Go-Live Plan (Internal UAT / Staging → Live Business)
 
-> **Owner:** Jeremiah O'Donovan · **Created:** 2026-06-08 · **Reaudited & restructured:** 2026-06-10 · **Merged with the 13-lane setup audit:** 2026-07-04 · **Targets:** (1) Internal UAT on staging; (2) **Live business** — real submissions, binds, issuance, premium accounting, carrier reporting, and regulatory compliance.
+> **Owner:** Jeremiah O'Donovan · **Created:** 2026-06-08 · **Reaudited & restructured:** 2026-06-10 · **Merged with the 13-lane setup audit:** 2026-07-04 · **Status refresh (code + live staging config re-verified):** 2026-12-02 · **Targets:** (1) Internal UAT on staging; (2) **Live business** — real submissions, binds, issuance, premium accounting, carrier reporting, and regulatory compliance.
 >
 > **What this is:** the single coordination doc. The 2026-07-04 edition reconciles the 6-10 plan against actual code (23 stale claims corrected — Gate A was much closer than recorded) and merges the setup audit: 13 parallel review lanes + 18-claim adversarial verification (16 CONFIRMED / 2 PARTIAL / 0 refuted). **Finding-level detail lives in `docs/SETUP-AUDIT-2026-07-04.md`** (IDs like A1.2/B4/W7 below refer to it). The WS5 execution checklist is `docs/WS5-COMPANY-SETUP-TEST-CHECKLIST.md`; the running WS5 fix queue is `docs/WS5-FINDINGS.md`.
 >
@@ -21,11 +21,22 @@
 - **Production reports** — all six live: renewals-upcoming, bound-by-period, hit-ratio-by-carrier, **written premium, submission pipeline funnel, UW workload** (bdd20ac).
 - **Claims (WS10)** — backend **and frontend** done: scoped reads/writes, batch-keyed valuations, import hardening, claims list/import UI, loss-run downloads + CSV endpoint. Only operational data loads remain.
 - **Accounting core** — invoice → receipt → cash application → disbursement chain, double-entry ledger, trust account, distribution sweeps, reconciliation + aging reports, atomic numbering, **live Xero integration** (QBO replaced, 46fa34f). *(Xero gaps: journal export can double-post on resync; pending_journal_syncs retry queue is dead code; GL account map has no admin UI — WS5-R/WS8.)*
-- **Security closeout** — C1/H1/H2/M1/L2 **and ClaimsService scoping** fixed and verified. AuthController `[AllowAnonymous]` scoped; **M3 idempotency server half** live (client header not yet sent — WS2). Refresh-token-reuse revocation and inactive-user blocks correct.
+- **Security closeout** — C1/H1/H2/M1/L2 **and ClaimsService scoping** fixed and verified. AuthController `[AllowAnonymous]` scoped; **M3 idempotency** live end-to-end (server filter + client `Idempotency-Key` on every mutating request, 46fb235). Refresh-token-reuse revocation and inactive-user blocks correct.
 - **UI closeout** — WS4 + WS4-R fully closed (four API clients, BDX CSV auth download, Tasks card, sidebar parity, 404, Login).
 - **CI/deploy** — deploy.yml gates on backend build+tests, tsc, lint, frontend build, dependency audit, **and post-deploy smoke tests against the real regional hostnames**. App Insights SDK wired (2a76e86) — **connection string not yet configured, telemetry silently no-ops (WS8)**. Startup validator: JWT/DB/Blob/**Xero×3**/Graph secret/origins/malware provider. *(The old QBO-sandbox prod guard was deleted in the swap and needs a Xero replacement — WS8.)*
 
 **The frontier (2026-07-04):** two fronts. (1) **Financial correctness for live business** — return premium + reinstatement, SL fail-closed, BDX once-only, notices (WS11–WS13, unchanged P0 spine of Gate B). (2) **Setup integrity** — the audit's fail-open family (commissions→0%, policy numbers→legacy fallback, fee CalcType→$0), lifecycle-integrity family (soft-delete/unique-index 500s, unguarded deactivation/deletion), dead admin knobs, and seed defects — now owned by **WS5-R** and sequenced against the Part A checklist.
+
+**Shipped since 2026-07-04 (status refresh 2026-12-02; no code commits after 2026-08-06):**
+- **UI audit** (`docs/UI-AUDIT-2026-07-05.md`) — Batches 0–6 + Batch 7 safe slice shipped 2026-07-05/06: UTC date bugs, admin config traps, UW workflow unblockers, billing money-safety + guardrails, error-visibility sweep (45 pages), cache coherence, nav/permission gating + unsaved-change guards (incl. endorsement **Issue** and **Start renewal** buttons), admin ergonomics, shared vocabulary (`US_STATES`, etc.). Cosmetic refactors deferred.
+- **WS5 findings F12–F16** — Company License registry + CSV bulk import (b810acc, 2d68522); SL setup references a company license and shows the payee from the fee (ac5f919); policy-number format token picker + Vehicles repeat block (c91461d); policy forms authored in the Doc Library (54e3ffc).
+- **WS5-R Batch 2 A2.1** — soft-delete-filtered unique indexes on carriers / rating assignments / PN sequences + duplicate-name check (e8b4dae).
+- **Surplus Lines module** (2026-08-01/06) — dead "Filing handling" payee/vendor UI removed (the fee engine is the SL tax + payee SOT; DB columns left dormant) (1406470); state-aware merge tags `{{SurplusLines.StampingWording}}` / `{{SurplusLines.RequiredNotice}}` (21c8117); post-bind Diligent Search / Affidavit follow-up tasks from the state setup flags (39ab3b6); shared `SurplusLinesSetupResolver` + tests (c3e4f17).
+- **Fee admin** — a duplicate fee code now returns `DUPLICATE_CODE` 400 instead of a 500 (bc35c20).
+- **Submission intake Phase 1** (WS16) — Claude-vision intake worker live on staging, verified end-to-end 2026-07-15.
+- **Migration fix** — `PolicyEntitySeparation` over-escaped quotes that failed on any pre-separation DB (2fe9ecb).
+- **Infra finding** — staging's effective DB connection comes from Key Vault `simskey` (→ the `postgres` DB, fully migrated). The App Service app setting pointed at an empty, stale `ims_db`; it has been aligned to `postgres`. Effective config precedence: Key Vault > app setting > appsettings.json.
+- Tests: **526** service + **34** rating tests green (2026-08-06).
 
 ---
 
@@ -33,14 +44,14 @@
 
 ### Gate A — Internal UAT (staff testing on staging)
 
-1. ~~Working tree committed; CI green; EF drift clean.~~ ✅ (~509 backend tests + vuln audit + post-deploy smoke)
+1. ~~Working tree committed; CI green; EF drift clean.~~ ✅ (526 service + 34 rating tests + vuln audit + post-deploy smoke, 2026-08-06)
 2. ~~Config fails closed in staging; operational items.~~ ✅ (punch list done 2026-06-11; Postgres firewall deferred to VNet)
 3. ~~Backend authorization passes ownership-scope audit.~~ ✅ (incl. ClaimsService scoping)
 4. ~~Broken-link/placeholder list zero; High-priority pages match the UI guide.~~ ✅
-5. One full program configured end-to-end and bindable. ❌ **open — WS5 Part A (GL/DALE) in progress; Batch-0 setup blockers cleared 2026-07-04**
+5. One full program configured end-to-end and bindable. ❌ **open — WS5 Part A (GL/DALE): Phases 0–3 configured; remaining = DALE GL policy numbering, form package, fee rule versions, SL setups, proposal; lifecycle tests not started (staging re-inventoried 2026-11-23 — see §WS5)**
 6. ~~Production visibility for the launch program.~~ ✅ (six reports live)
 7. Loss-run capability. ◐ code done; **operational**: Sedgwick import + role grants
-8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; **open: rehearsal, App Insights connection string**
+8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; **open: rehearsal, App Insights connection string** (re-checked 2026-12-02: not set in app settings or Key Vault)
 9. CI gates green; burn-in with no open P0/P1. ◐ gates green; burn-in pending
 10. ~~Four broken frontend API clients fixed.~~ ✅
 
@@ -74,9 +85,9 @@ CI green (~509 backend tests, tsc, lint, build, vuln audit, post-deploy smoke), 
 Round 1 complete (validator fails closed on JWT/DB/Blob/Xero×3/Graph/origins/malware provider; secrets out of source; punch list done 2026-06-11 except Postgres firewall→VNet). **Stale-claim corrections:** validator no longer checks QBO anything; `Qbo__WebhookVerifierToken` app setting is dead — remove; `XeroSettings.WebhookKey` is bound but no webhook endpoint exists — drop or build. Round-2 items (Xero prod-org guard, malware whitelist, mailbox validation, AllowedHosts, Key Vault logging, API-key log hygiene) are listed under **WS8 ops** so there is one ops punch list.
 
 ### WS2 — Authorization & data-scope — ✅ P0/P1 closed / P2 backlog extended by audit
-Done: C1, H1, H2, M1, L2, ClaimsService scoping, AuthController `[AllowAnonymous]` scoping, M3 idempotency **server half** (filter + store + `[Idempotent]` on the three billing POSTs).
-- [ ] **(P1) DocumentTemplatesController write guard** (S1 ✓) — POST/PUT/DELETE have no permission policy; any authenticated user (incl. ReadOnly) can alter/delete the templates behind issued documents. Add admin policy or a document-library-manage permission.
-- [ ] (P1) **Client idempotency headers** (A3.4 ✓) — no frontend client sends `Idempotency-Key`, so M3 is inert end-to-end (and the axios 401-refresh interceptor silently replays POSTs). Generate a UUID per mutation in receipts/cash-application/disbursements clients.
+Done: C1, H1, H2, M1, L2, ClaimsService scoping, AuthController `[AllowAnonymous]` scoping, M3 idempotency **server half** (filter + store + `[Idempotent]` on the three billing POSTs) **and client half** (below).
+- [ ] **(P1) DocumentTemplatesController write guard** (S1 ✓) — POST/PUT/DELETE have no permission policy; any authenticated user (incl. ReadOnly) can alter/delete the templates behind issued documents. Add admin policy or a document-library-manage permission. *(Re-verified 2026-12-02: still `[Authorize]` only — the last open WS2 P1.)*
+- [x] (P1) **Client idempotency headers** (A3.4 ✓) — DONE 2026-07-05 (46fb235): the axios client stamps a UUID `Idempotency-Key` on every mutating request, so M3 works end-to-end.
 - [ ] (P2) **Guard parity**: carrier AI-rates writable at `UnderwritingManage` via the carrier-scoped controller vs `AdminSystemManage` on the admin surface (S2); `CreateContactLog` unguarded (S3).
 - [ ] (P2) **M2 least-privilege tier** (S4): PN sequences / form packages / proposal configs gated at broad `UnderwritingManage` — any UW can reset `NextNumber`. Decide the admin tier and align (also fixes the `/admin/policy-forms`+`/admin/policy-numbers` route-guard inconsistency, UI15).
 - [ ] (P2) Entity-scope on the 11 submission child controllers; inbound-email stance. (Role model decided §5.8.)
@@ -92,12 +103,21 @@ Residual NOT_FOUND→400 convention drift across setup controllers (B9) moved to
 ### WS5 — Program / carrier setup — ❌ the open Gate-A blocker (Part A in progress)
 Staged GL-first (decided 2026-07-02): **Part A = Lloyd's GL (DALE 1729/Brace)** per the checklist; Part B (Beazley IM) deferred until Part A is clean. Gate-A item 5 flips on Part A alone.
 - **2026-07-04: Batch-0 blockers cleared** (commit 20cfba6): payee create path (Phase 4 was unexecutable), orphan-audit UI (Phase 1), BDX profile phantom enums (Phase 7), P0001→409 mapper, staging email sink (T6 protection; `Email__RedirectAllTo` set on sims-api-test), program-config options endpoint for non-admin pickers.
+- **Live config state (staging re-inventoried 2026-11-23):**
+  - ✅ GL_v2 Active → DALE GL rating assignment; program spine LONGLEAF → Lloyd's of London - DALE → GL on **AL/GA/MS/TX** (GA added 2026-07-31); DALE GL commission 25%; agent + agent commission; intermediary; AI/WOS/PNC rates; 1 BDX profile; **52 company licenses imported** (AL/GA/MS/TX covered for Jeremiah and SMM).
+  - ✅ **T3 golden values verified at engine level** (2026-07-24): the five GL_v2 fixtures are the five T3 scenarios and match the workbook to the penny; 34/34 rating tests.
+  - ✅ **Config wall-check** (2026-07-24): every remaining create path is reachable and fails closed with clean 400s — no dead ends. Rule: add a state to the program tree **before** creating that state's scoped config (else `INVALID_PROGRAM_SETUP_PATH`). Build-first: a `PolicyFormTemplate` before adding it to a package; a Quote-scoped, non-Email Doc Library template before a proposal config.
+  - ❌ **Blocks bind:** no DALE GL policy-number sequence/assignment (only the Beazley IM `IMTEST` one) → `POLICY_NUMBER_ASSIGNMENT_MISSING`; no DALE GL form package (only Beazley IM packages) → `POLICY_FORMS_REQUIRED`.
+  - ❌ **Bind succeeds but numbers are wrong:** **0 fee rule versions** — `TX_SL_TAX` and `GA_SL_TAX` definitions exist (→ ledger 2400 "AP — Tax Filing Service") but carry no rate, so SL tax invoices at $0; AL/MS SL tax and TX stamping definitions missing; 0 payees (needed if a version uses Entity payable routing); **0 SL state setups** (BDX SL-broker columns blank; no post-bind compliance tasks).
+  - ❌ No proposal config and no Quote-scoped Doc Library template.
+  - ❌ No DALE GL quotes or policies yet → lifecycle tests T1–T18 not started.
+  - **Critical path to "bindable":** DALE GL PN sequence → assignment; form template(s) (incl. an SL disclosure using `{{SurplusLines.StampingWording}}`) → package. **Then, for correct invoices:** fee rule versions (+ AL/MS SL tax, TX stamping, payee if Entity routing) → SL setups per state. Then proposal → T1–T18.
 - [ ] Configure the GL program end-to-end (Phases 0–9), run lifecycle tests T1–T18, per-state matrix.
 - [ ] Run the orphan audit; resolve every finding. *(Audit currently checks hierarchy emptiness only — completeness expansion is WS5-R Batch 2 A2.6.)*
 - [ ] Per launch state: SL tax-assertion check (T7) and diligent-effort research → flags.
 - [ ] **Checklist corrections** (audit-confirmed counterfactuals): Phase 8/T9 — with Xero unbound, a rollup export marks **Failed** ("Xero is not configured"); no `pending_journal_syncs` rows appear (retry queue is dead code — WS8). Part B Phase 2 — the Beazley IM rating assignment seed was a conditional no-op on a fresh DB; **create it if absent**.
 - [ ] Part B (IM) after Part A is clean **and WS5-R Batch 4 IM corrections land** (territory, endorsement charges, AI rates, deductible guard — otherwise the golden values cannot pass).
-- Findings log: `docs/WS5-FINDINGS.md` (F1–F11 shipped in batches b6e7d3f, 2db0a04, d65e282, cd23a70, 0612229).
+- Findings log: `docs/WS5-FINDINGS.md` (F1–F11 shipped in batches b6e7d3f, 2db0a04, d65e282, cd23a70, 0612229; F12–F16 shipped 2026-07-05/13 — b810acc, 2d68522, ac5f919, c91461d, 54e3ffc. *That doc's F12–F15 status lines still read LOGGED/DECIDED.*)
 
 ### WS5-R — Setup hardening & repair (NEW 2026-07-04; owns the audit fix batches)
 Full finding detail: `docs/SETUP-AUDIT-2026-07-04.md`. Engineering rules adopted: (i) dual enforcement — change C# and trigger together; (ii) money/identity lookups fail closed; (iii) no dead admin knobs — wire or hide; (iv) filtered unique indexes wherever soft-delete exists.
@@ -112,7 +132,7 @@ Full finding detail: `docs/SETUP-AUDIT-2026-07-04.md`. Engineering rules adopted
 - [x] **Require program on quotes** (A1.5, Q1) — ProgramId mandatory at create + update + bind; quote form's "No program" replaced with a disabled "Select a program…" placeholder and gated.
 
 **Batch 2 — setup lifecycle integrity (P1):**
-- [ ] Filtered unique indexes + duplicate checks (A2.1 ✓: rating assignments, carriers, PN sequences) + per-module create-delete-recreate tests.
+- [x] Filtered unique indexes + duplicate checks (A2.1 ✓: rating assignments, carriers, PN sequences) — DONE 2026-07-23 (e8b4dae; +2 tests). *(Fee definitions weren't in A2.1; their create path now pre-checks duplicate codes — bc35c20.)*
 - [ ] Carrier edit/delete guards (A2.2): `CARRIER_LOB_IN_USE`; delete blocked by program/policy/commission references. Same reference-count pattern for agents, sequences, form templates (D8).
 - [ ] Rating assignment guards (A2.3): `Status==Active` on create/update; retire 409 when referenced; update-path overlap re-resolution (companion to F3/F5).
 - [ ] Program deactivation semantics (A2.4, Q3 pending): C# pre-checks with clean errors; fee triggers honor `DisabledDate`; today a program with any program-scoped fee rule can never be deactivated.
@@ -121,9 +141,10 @@ Full finding detail: `docs/SETUP-AUDIT-2026-07-04.md`. Engineering rules adopted
 - [ ] Referential/validation sweep (A2.7): B7–B14, W13, W15 (NOT_FOUND mapper, AI-rate validation, state-code whitelist, `Enum.IsDefined`, role-permission silent drop, package/template scope checks, form-trigger path validation).
 
 **Batch 3 — UI wiring & consistency (P1/P2, before the lifecycle tests they serve):**
-- [ ] Endorsement **Issue** button (A3.1 ✓ — T10/T11 unpassable without it); Start-Renewal button + `RenewalBehavior` numbering (A3.2 — T13); Xero GL-account-map admin (A3.3 — T9).
-- [ ] Picker/form fixes (A3.5): Add-LOB carrier-capability filter (deferred F1 half — data already on the page); copy-state source list; PN admin LOB∩carrier + inactive markers + delete confirms; UW-controls scope through the program spine; shared `US_STATES` constant (8 copies, insured pages omit DC); form-trigger boolean fields (conditional forms can never fire today); manual-invoice LOB select; dead template tags; `AutoLiabilityNonBindable` label; UW picker active-user filter; program-switch edit-state reset; commission error toasts.
-- [ ] Policy-expiry sweep + endorsement date guard (M7/H9 — S, cheap, stops Active-forever policies during UAT).
+- [x] Endorsement **Issue** button (A3.1) and **Start renewal** button (A3.2 UI half) — both on PolicyDetailPage (UI-audit Batch 4, 2026-07-06; verified 2026-12-02).
+- [ ] `RenewalBehavior` numbering on renewal (A3.2 — T13; not yet verified); Xero GL-account-map admin (A3.3 — T9).
+- [ ] Picker/form fixes (A3.5): Add-LOB carrier-capability filter (deferred F1 half — data already on the page); copy-state source list; PN admin LOB∩carrier + inactive markers + delete confirms; UW-controls scope through the program spine; shared `US_STATES` constant (8 copies, insured pages omit DC); form-trigger boolean fields (conditional forms can never fire today); manual-invoice LOB select; dead template tags; `AutoLiabilityNonBindable` label; UW picker active-user filter; program-switch edit-state reset; commission error toasts. *(Partial: shared `US_STATES` constant shipped in UI-audit Batch 6 — a few pages still keep local copies; PN format token picker shipped as F13.)*
+- [ ] Policy-expiry sweep + endorsement date guard (M7/H9 — S, cheap, stops Active-forever policies during UAT). *(Re-checked 2026-12-02: no expiry sweep exists yet.)*
 
 **Batch 4 — rating & seed corrections (P1; A4.5 during Part A, the rest before Part B):**
 - [ ] **IM territory modifiers** (A4.1 ✓ — engine ignores them entirely; ~47–91% underrating; fix formula + call sites, regenerate fixtures from the workbook incl. whole-dollar rounding).
@@ -138,6 +159,7 @@ Full finding detail: `docs/SETUP-AUDIT-2026-07-04.md`. Engineering rules adopted
 ### WS6 — Rating — ✅ GL_v2 authoritative / IM corrections pending / cutover rescoped
 - GL_v2 went authoritative 2026-07-01 with golden values; **the shadow-cutover item now applies to IM only**. GL/AL/APD shadow toggles are non-functional (shadow rater hard-coded to IM_v1) — disable them in UI/API or make the shadow service dispatch by formula (T8); delete the dead `Rating:ShadowMode` appsettings key.
 - IM_v1 correctness items: **WS5-R Batch 4** (territory, endorsement charges, deductible, AI rates, fixtures).
+- ✅ GL_v2 golden values re-verified 2026-07-24: 34/34 rating tests; the five GL_v2 fixtures match the WS5 T3 workbook scenarios to the penny.
 - [ ] Confirm renewal rate-version + endorsement rating policy defaults.
 - [ ] Second LOB rater — blocked on actuarial workbook handoff (post-UAT).
 - [ ] Rate workbench (post-UAT, decided 2026-07-02); interim rate changes via the `backend/seed/rating/gl_v2` runbook — **new versions only, never mutate a version with rated/bound quotes** (the GL_v2 seed's in-place reseed of v1 must not recur — D14).
@@ -153,7 +175,8 @@ Ground-truth annotations (2026-07-04): profile readiness = required tabs + UMR s
 
 ### WS8 — Deploy, burn-in, UAT, ops — ◐ (ops punch list round 2)
 Done: App Insights SDK, deploy.yml backend-build/tests/audit/smoke (2a76e86, 27f46b9, 7a8625e). Set 2026-07-04: `Email__RedirectAllTo` (staging mail sink), `AppSettings__FrontendBaseUrl` (task-email links were localhost).
-- [ ] **App Insights connection string** on sims-api-test (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent).
+- Ops note (2026-07-15): staging's effective config comes from Key Vault `simskey`, which loads last and overrides App Service app settings. The DB connection secret points to the `postgres` DB; the stale `ims_db` app setting was aligned to `postgres` so a Key Vault failure can't silently drop the app onto an empty DB. `Intake__Enabled=true` is set on sims-api-test (WS16).
+- [ ] **App Insights connection string** on sims-api-test (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent). *(Re-checked 2026-12-02: still not set.)*
 - [ ] **Xero**: per-journal `Idempotency-Key` + per-transaction posted tracking (double-post on resync — X1 ✓ P1); wire the `pending_journal_syncs` enqueue or delete the worker + fix checklist wording (X2 ✓); **prod-org guard** replacing the deleted QBO-sandbox guard (T4); update `docs/deployment.md` secret table (still documents QBO, omits Xero — X5).
 - [ ] **Config round 2**: malware-provider value whitelist + prod-NoOp acknowledgment (T5); `GraphApi:MailboxAddress` placeholder validation (T2); AllowedHosts documented/normalized (T9); Key Vault failure logging + per-env vault decision before prod stand-up (T1 ✓ P2-until-prod); auth rate limiter per-IP (T6); `System.Net.Http: Warning` + API keys out of query strings (X3 ✓ partial — keys currently in container logs); empty-Gemini-key guard.
 - [ ] Notification double-send: per-send audit saves in TaskNotificationService (X7 — the "worker double-run check").
@@ -166,6 +189,12 @@ Done: App Insights SDK, deploy.yml backend-build/tests/audit/smoke (2a76e86, 27f
 
 ### WS10 — Claims & loss runs — ✅ DONE except operational
 - [ ] Import the launch program's current claims (Sedgwick) + first historical load; grant `claims.view`/`claims.manage` in Role Permissions.
+
+### WS16 — Submission intake automation (NEW 2026-07-06; not gate-blocking)
+Design: `docs/SUBMISSION-INTAKE-AUTOMATION-DESIGN.md`; build plan: `docs/SUBMISSION-INTAKE-PHASE1-PLAN.md`.
+- ✅ **Phase 1 live on staging** (2026-07-13/17: d7d902a, ce69074, 410d877, 28410c8, 81d58bb, 69dfd7e, 8abfb9c, 68aa9ad). An async `IntakeWorker` renders submission PDFs (PDFtoImage, verified on the Azure Linux host) and sends them to Claude vision (`claude-opus-4-8`, `inference_geo` us). Claude detects form/page boundaries, LOBs and the quoting line and extracts fields, which are persisted to the submission. Verified end-to-end 2026-07-15 on SUB-2026-0004. Enabled (`Intake__Enabled=true`) and human-gated: a job is queued only when someone creates a submission from an inbox email (mailbox `submissionstest@longleaf-ins.com`).
+- [ ] (Optional) request Anthropic **ZDR** for the org — currently running without it (no training on data, ~30-day retention, DPA via the Commercial Terms).
+- [ ] Phase 2 (deferred): deliverable PDF split + filing, completeness check, account-summary doc, `.msg` un-nest, render-DPI tuning, SubmissionDetailPage intake status chip, admin kill-switch UI; remove the legacy inline Gemini extraction.
 
 ---
 
@@ -182,6 +211,8 @@ Unchanged items (fail-closed SL tax with `SlHomeState`; SL document merge; dilig
 - [ ] Wire `SurplusLinesStateSetup.FilingRequired` → default `quote.IsFilingState`, block bind on mismatch (W17 — the specific wiring the plan implied).
 - [ ] SL fee-link **category check** (W19): the linked tax/stamping fee definitions must be category Tax/StampingFee so the fail-closed assertion can't be satisfied by the wrong fee.
 - [ ] Note: the fee-engine LicenseType trap that silently removes SL tax is fixed in WS5-R Batch 1.
+- Shipped 2026-08-01 (supporting, not the fail-closed core): state-aware SL wording merge tags on policy docs (21c8117); post-bind Diligent Search / Affidavit follow-up **tasks** from the state setup flags (39ab3b6) — these are follow-ups, not a bind blocker, so the diligent-effort bind blocker above is still open; dead SL-setup payee/vendor fields removed from the UI (1406470).
+- [ ] (P2) Cleanup migration: drop the dormant SL-setup payee/vendor columns (`CreateFilingPayable`, `StatePayeeId`, `FilingPayeeId`, `FilingFrequency`, `FilingMethod`, `FilingPortalUrl`, `FilingDueDayOfMonth`, `FilingPaymentTermsDays`).
 
 ### WS13 — Issuance & notice compliance (P1)
 - [ ] Cancellation notices: enforce statutory minimums from the chart — **prerequisite: Kentucky chart rows + `NormalizeState` "KY" mapping (WS5-R Batch 4 A4.5 ✓)**; proof-of-mailing on `PolicyCancellationDetail`; additional-interest copies.
@@ -222,9 +253,9 @@ Resolved earlier: launch scope; BDX day one; §5.1–5.9 (earned-premium ruleset
 ## 7. Sequenced path
 
 **To Gate A (internal UAT):**
-1. **WS5 Part A** (GL) per the checklist — resume from Phase 1 now that Batch 0 is deployed.
-2. ~~**WS5-R Batch 1** (fail-closed money/identity + bind guards + require-program) before the T7–T9 bind tests.~~ ✅ DONE 2026-07-05 (`aa15a57`/`3409902`/`b3ae2fd`). Next: Batch 2 alongside the checklist; Batch 3 before T10/T13; Batch 4 A4.5 (KY) during the per-state matrix.
-3. **WS8**: App Insights connection string; rollback rehearsal; UAT script.
+1. **WS5 Part A** (GL) — finish the remaining config in this order: DALE GL policy numbering → form template(s) + package (now bindable) → fee rule versions + AL/MS SL tax + TX stamping → SL setups per state → proposal template + config → lifecycle tests T1–T18. Live state and blockers: §WS5.
+2. ~~**WS5-R Batch 1** (fail-closed money/identity + bind guards + require-program) before the T7–T9 bind tests.~~ ✅ DONE 2026-07-05 (`aa15a57`/`3409902`/`b3ae2fd`). Next: rest of Batch 2 (A2.1 ✅ e8b4dae) alongside the checklist; rest of Batch 3 (Issue + Start-renewal buttons ✅) before T10/T13; Batch 4 A4.5 (KY) during the per-state matrix.
+3. **WS2**: DocumentTemplatesController write guard (last open P1). **WS8**: App Insights connection string; rollback rehearsal; UAT script.
 4. Burn-in with no open P0/P1.
 
 **To Gate B (live business):**
@@ -244,6 +275,9 @@ Gate B = §2 checklist fully satisfied with no open P0/P1.
 
 - **8.0 / 8.1 / 8.2 (2026-06-08 and 2026-06-10)** — historical. Every High/P1 row in the 6-10 reaudit table was closed by 2026-06-15 (b9b3704, 2e79b95, f46af13, 2a76e86); statuses live in §3.
 - **8.3 (2026-07-04) — setup audit**: 13 parallel review lanes (backend validation, frontend pickers, workflow coherence, data/EF, security, integrations/Xero, enum drift, QA, plan drift, missing features, toggles/defaults, seed coherence, half-built) → ~125 findings deduplicated; 18-claim adversarial verification: **16 CONFIRMED / 2 PARTIAL / 0 refuted**. Headline classes: fail-open money/identity lookups; unguarded setup lifecycle edits; dead admin knobs; rating/seed defects (IM territory, KY legal chart); ops-config gaps. All merged into WS2/WS5-R/WS6/WS7/WS8/WS11–WS13a/WS15 above. **Full detail: `docs/SETUP-AUDIT-2026-07-04.md`.**
+- **8.4 (2026-07-05) — UI audit**: 6-lane parallel review, ~155 findings (`docs/UI-AUDIT-2026-07-05.md`); Batches 0–6 + Batch 7 safe slice shipped 2026-07-05/06 (see §1 "Shipped since").
+- **8.5 (2026-07-24) — WS5 Part A readiness**: staging config inventory, a 6-surface create-path wall-check (no dead ends; create-order and build-first prerequisites recorded in §WS5), and T3 golden values verified at engine level (34/34).
+- **8.6 (2026-11-23 / 12-02) — status refresh**: staging config re-inventoried (GA state, GA SL tax and 52 company licenses added since July; DALE GL numbering, package, fee rates, SL setups and proposal still missing). Stale plan claims corrected: client idempotency header shipped; endorsement Issue + Start-renewal buttons shipped; App Insights still unset; DocumentTemplatesController guard still open.
 
 ## Appendix A — Source-plan crosswalk (additions)
 
@@ -253,6 +287,8 @@ Gate B = §2 checklist fully satisfied with no open P0/P1.
 | WS11 reinstatement extension | audit M1 ✓; `PolicyService.cs` ReinstateAsync |
 | WS13a bind integrity | audit M4/M5/M11 |
 | WS15 capacity | audit M2; DALE 1729 / Beazley AFB 623/2623 binder schedules (obtain terms) |
+| WS16 submission intake | `docs/SUBMISSION-INTAKE-AUTOMATION-DESIGN.md`, `docs/SUBMISSION-INTAKE-PHASE1-PLAN.md` |
+| UI audit fixes | `docs/UI-AUDIT-2026-07-05.md` |
 
 ## Appendix B — Out of scope for UAT (post-launch backlog)
 Unchanged from 2026-06-10, plus the WS14 additions listed above.
