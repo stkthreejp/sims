@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { companyLicensesApi } from '@/api/companyLicenses.api'
 import { parseCsv } from '@/lib/csv'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { Drawer } from '@/components/common/Drawer'
 import type { CompanyLicense, UpsertCompanyLicense } from '@/types/companyLicense.types'
 
 const emptyForm: UpsertCompanyLicense = {
@@ -174,85 +175,6 @@ export function CompanyLicensesAdminPage() {
         license instead of re-keying broker and license details per state.
       </p>
 
-      {showForm && (
-        <div className="sd-card mb-6">
-          <div className="sd-card-head"><h3>{editingId ? 'Edit license' : 'New license'}</h3></div>
-          <div className="sd-card-body grid gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="sims-field-label">License holder</span>
-                <input value={form.holderName} onChange={(e) => setForm((f) => ({ ...f, holderName: e.target.value }))} className="sims-input" placeholder="Specialty Market Managers, LLC" />
-              </label>
-              <label className="block">
-                <span className="sims-field-label">License type</span>
-                <input value={form.licenseType} onChange={(e) => setForm((f) => ({ ...f, licenseType: e.target.value }))} className="sims-input" placeholder="Surplus Lines Broker" />
-              </label>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <label className="block">
-                <span className="sims-field-label">License number</span>
-                <input value={form.licenseNumber} onChange={(e) => setForm((f) => ({ ...f, licenseNumber: e.target.value }))} className="sims-input" />
-              </label>
-              <label className="block">
-                <span className="sims-field-label">License state</span>
-                <input value={form.licenseState} onChange={(e) => setForm((f) => ({ ...f, licenseState: e.target.value.toUpperCase().slice(0, 2) }))} className="sims-input" placeholder="TX" maxLength={2} />
-              </label>
-              <div />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="sims-field-label">Effective date</span>
-                <input type="date" value={form.effectiveDate ?? ''} onChange={(e) => setForm((f) => ({ ...f, effectiveDate: e.target.value }))} className="sims-input" />
-              </label>
-              <label className="block">
-                <span className="sims-field-label">Expiration date</span>
-                <input type="date" value={form.expirationDate ?? ''} onChange={(e) => setForm((f) => ({ ...f, expirationDate: e.target.value }))} className="sims-input" />
-              </label>
-            </div>
-            <label className="block">
-              <span className="sims-field-label">Address line 1</span>
-              <input value={form.addressLine1 ?? ''} onChange={(e) => setForm((f) => ({ ...f, addressLine1: e.target.value }))} className="sims-input" />
-            </label>
-            <label className="block">
-              <span className="sims-field-label">Address line 2</span>
-              <input value={form.addressLine2 ?? ''} onChange={(e) => setForm((f) => ({ ...f, addressLine2: e.target.value }))} className="sims-input" />
-            </label>
-            <div className="grid grid-cols-3 gap-3">
-              <label className="block">
-                <span className="sims-field-label">City</span>
-                <input value={form.city ?? ''} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} className="sims-input" />
-              </label>
-              <label className="block">
-                <span className="sims-field-label">State</span>
-                <input value={form.state ?? ''} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value.toUpperCase().slice(0, 2) }))} className="sims-input" placeholder="TX" maxLength={2} />
-              </label>
-              <label className="block">
-                <span className="sims-field-label">ZIP</span>
-                <input value={form.zipCode ?? ''} onChange={(e) => setForm((f) => ({ ...f, zipCode: e.target.value }))} className="sims-input" />
-              </label>
-            </div>
-            <label className="block">
-              <span className="sims-field-label">Notes</span>
-              <input value={form.notes ?? ''} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="sims-input" placeholder="Optional" />
-            </label>
-            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--ink-2)' }}>
-              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))} className="h-4 w-4 rounded" />
-              Active
-            </label>
-            <div className="flex gap-2">
-              <button
-                onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending || !form.holderName || !form.licenseNumber || form.licenseState.length !== 2 || !form.licenseType}
-                className="sd-btn primary disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" /> {editingId ? 'Save' : 'Add'}
-              </button>
-              <button onClick={resetForm} className="sd-btn outline"><X className="h-4 w-4" /> Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="sd-card">
         <div className="sd-card-body p-0">
           <table className="w-full text-sm">
@@ -293,6 +215,87 @@ export function CompanyLicensesAdminPage() {
           </table>
         </div>
       </div>
+
+      <Drawer
+        open={showForm}
+        onClose={resetForm}
+        title={editingId ? `Edit license · ${form.holderName}` : 'New license'}
+        destination={form.licenseState ? `${form.licenseState} · ${form.licenseType}` : 'Company Licenses'}
+        footer={
+          <>
+            <button onClick={resetForm} className="sd-btn outline"><X className="h-4 w-4" /> Cancel</button>
+            <button
+              onClick={() => saveMutation.mutate()}
+              disabled={saveMutation.isPending || !form.holderName || !form.licenseNumber || form.licenseState.length !== 2 || !form.licenseType}
+              className="sd-btn primary disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" /> {editingId ? 'Save' : 'Add'}
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="sims-field-label">License holder</span>
+            <input value={form.holderName} onChange={(e) => setForm((f) => ({ ...f, holderName: e.target.value }))} className="sims-input" placeholder="Specialty Market Managers, LLC" />
+          </label>
+          <label className="block">
+            <span className="sims-field-label">License type</span>
+            <input value={form.licenseType} onChange={(e) => setForm((f) => ({ ...f, licenseType: e.target.value }))} className="sims-input" placeholder="Surplus Lines Broker" />
+          </label>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <label className="block">
+            <span className="sims-field-label">License number</span>
+            <input value={form.licenseNumber} onChange={(e) => setForm((f) => ({ ...f, licenseNumber: e.target.value }))} className="sims-input" />
+          </label>
+          <label className="block">
+            <span className="sims-field-label">License state</span>
+            <input value={form.licenseState} onChange={(e) => setForm((f) => ({ ...f, licenseState: e.target.value.toUpperCase().slice(0, 2) }))} className="sims-input" placeholder="TX" maxLength={2} />
+          </label>
+          <div />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="sims-field-label">Effective date</span>
+            <input type="date" value={form.effectiveDate ?? ''} onChange={(e) => setForm((f) => ({ ...f, effectiveDate: e.target.value }))} className="sims-input" />
+          </label>
+          <label className="block">
+            <span className="sims-field-label">Expiration date</span>
+            <input type="date" value={form.expirationDate ?? ''} onChange={(e) => setForm((f) => ({ ...f, expirationDate: e.target.value }))} className="sims-input" />
+          </label>
+        </div>
+        <label className="block">
+          <span className="sims-field-label">Address line 1</span>
+          <input value={form.addressLine1 ?? ''} onChange={(e) => setForm((f) => ({ ...f, addressLine1: e.target.value }))} className="sims-input" />
+        </label>
+        <label className="block">
+          <span className="sims-field-label">Address line 2</span>
+          <input value={form.addressLine2 ?? ''} onChange={(e) => setForm((f) => ({ ...f, addressLine2: e.target.value }))} className="sims-input" />
+        </label>
+        <div className="grid grid-cols-3 gap-3">
+          <label className="block">
+            <span className="sims-field-label">City</span>
+            <input value={form.city ?? ''} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} className="sims-input" />
+          </label>
+          <label className="block">
+            <span className="sims-field-label">State</span>
+            <input value={form.state ?? ''} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value.toUpperCase().slice(0, 2) }))} className="sims-input" placeholder="TX" maxLength={2} />
+          </label>
+          <label className="block">
+            <span className="sims-field-label">ZIP</span>
+            <input value={form.zipCode ?? ''} onChange={(e) => setForm((f) => ({ ...f, zipCode: e.target.value }))} className="sims-input" />
+          </label>
+        </div>
+        <label className="block">
+          <span className="sims-field-label">Notes</span>
+          <input value={form.notes ?? ''} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="sims-input" placeholder="Optional" />
+        </label>
+        <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--ink-2)' }}>
+          <input type="checkbox" checked={form.isActive} onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))} className="h-4 w-4 rounded" />
+          Active
+        </label>
+      </Drawer>
     </div>
   )
 }

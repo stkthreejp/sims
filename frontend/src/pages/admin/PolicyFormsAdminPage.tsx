@@ -10,6 +10,7 @@ import { documentTemplatesApi } from '@/api/documentTemplates.api'
 import { proposalDocumentsApi } from '@/api/proposalDocuments.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Tabs, tabPanelProps } from '@/components/common/Tabs'
+import { Drawer } from '@/components/common/Drawer'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { US_STATES } from '@/constants/usStates'
 import { ACTIVE_LOBS, LOB_LABELS, type PolicyLineOfBusiness } from '@/types/quote.types'
@@ -198,6 +199,8 @@ export function PolicyFormsAdminPage() {
   const [proposalDocumentForm, setProposalDocumentForm] = useState<ProposalDocumentConfigurationUpsert>(emptyProposalDocument())
   const [editingProposalDocumentId, setEditingProposalDocumentId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<PolicyFormsTab>('library')
+  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false)
+  const [proposalDrawerOpen, setProposalDrawerOpen] = useState(false)
 
   const { data: templates = [], isLoading: loadingTemplates } = useQuery({
     queryKey: ['policy-form-templates'],
@@ -404,6 +407,7 @@ export function PolicyFormsAdminPage() {
       qc.invalidateQueries({ queryKey: ['policy-form-templates'] })
       setTemplateForm(emptyTemplate)
       setEditingTemplateId(null)
+      setTemplateDrawerOpen(false)
       toast.success(editingTemplateId ? 'Policy form updated' : 'Policy form saved')
     },
     onError: (e: any) => toast.error(getApiErrorMessage(e, 'Policy form could not be saved')),
@@ -540,6 +544,7 @@ export function PolicyFormsAdminPage() {
       qc.invalidateQueries({ queryKey: ['proposal-document-configurations'] })
       setProposalDocumentForm(emptyProposalDocument())
       setEditingProposalDocumentId(null)
+      setProposalDrawerOpen(false)
       toast.success('Proposal document setup saved')
     },
     onError: (e: any) => toast.error(getApiErrorMessage(e, 'Proposal document setup could not be saved')),
@@ -590,11 +595,20 @@ export function PolicyFormsAdminPage() {
       notes: template.notes ?? '',
       documentTemplateId: template.documentTemplateId ?? '',
     })
+    setTemplateDrawerOpen(true)
   }
 
+  const startNewTemplate = () => {
+    setEditingTemplateId(null)
+    setTemplateForm(emptyTemplate)
+    setTemplateDrawerOpen(true)
+  }
+
+  // Closing the drawer discards the in-progress add/edit so the next open starts clean.
   const cancelTemplateEdit = () => {
     setEditingTemplateId(null)
     setTemplateForm(emptyTemplate)
+    setTemplateDrawerOpen(false)
   }
 
   const selectTemplateMappings = (template: PolicyFormTemplate) => {
@@ -621,6 +635,19 @@ export function PolicyFormsAdminPage() {
       expirationDate: configuration.expirationDate,
       notes: configuration.notes ?? '',
     })
+    setProposalDrawerOpen(true)
+  }
+
+  const startNewProposalDocument = () => {
+    setEditingProposalDocumentId(null)
+    setProposalDocumentForm(emptyProposalDocument())
+    setProposalDrawerOpen(true)
+  }
+
+  const cancelProposalDocumentEdit = () => {
+    setEditingProposalDocumentId(null)
+    setProposalDocumentForm(emptyProposalDocument())
+    setProposalDrawerOpen(false)
   }
 
   const addMappingRow = () => {
@@ -670,6 +697,14 @@ export function PolicyFormsAdminPage() {
 
   if (loadingTemplates || loadingPackages || loadingProposalDocuments) return <LoadingSpinner />
 
+  // Shown under the proposal drawer title so it is clear which scope the setup applies to.
+  const proposalDestination = [
+    programs.find((p) => p.id === proposalDocumentForm.programConfigurationId)?.name ?? 'Any program',
+    proposalCarrierOptions.find((c) => c.id === proposalDocumentForm.carrierId)?.name ?? 'No carrier selected',
+    LOB_LABELS[proposalDocumentForm.lineOfBusiness],
+    proposalDocumentForm.state || 'Any state',
+  ].join(' › ')
+
   return (
     <div className="p-6 space-y-6 max-w-7xl">
       <div>
@@ -695,37 +730,12 @@ export function PolicyFormsAdminPage() {
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <FileText className="h-4 w-4 text-slate-400" />
             <h2 className="text-sm font-semibold text-slate-800">Form Library</h2>
-            {editingTemplateId && (
-              <button type="button" onClick={cancelTemplateEdit} className="ml-auto text-xs text-slate-500 hover:text-slate-700">
-                Cancel edit
-              </button>
-            )}
+            <button type="button" onClick={startNewTemplate} className="ml-auto inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">
+              <Plus className="h-3.5 w-3.5" /> New form
+            </button>
           </div>
           <div className="p-4 space-y-3 border-b bg-slate-50">
-            <div className="grid grid-cols-2 gap-2">
-              <input value={templateForm.formNumber} onChange={(e) => setTemplateForm((f) => ({ ...f, formNumber: e.target.value }))} placeholder="Form number" className="border rounded px-2 py-1.5 text-sm" />
-              <input value={templateForm.editionDate} onChange={(e) => setTemplateForm((f) => ({ ...f, editionDate: e.target.value }))} placeholder="Edition" className="border rounded px-2 py-1.5 text-sm" />
-            </div>
-            <input value={templateForm.name} onChange={(e) => setTemplateForm((f) => ({ ...f, name: e.target.value }))} placeholder="Form name" className="w-full border rounded px-2 py-1.5 text-sm" />
-            <select value={templateForm.documentTemplateId} onChange={(e) => setTemplateForm((f) => ({ ...f, documentTemplateId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
-              <option value="">Uploaded file (PDF / DOCX / HTML)</option>
-              {policyDocTemplates.map((t) => <option key={t.id} value={t.id}>Authored template: {t.name}</option>)}
-            </select>
-            {templateForm.documentTemplateId ? (
-              <p className="text-xs text-slate-400">Authored in the Document Library (visual builder — tags + repeat blocks). Rendered into the packet automatically; no file upload needed.</p>
-            ) : (
-              <>
-                <input value={templateForm.storagePath} onChange={(e) => setTemplateForm((f) => ({ ...f, storagePath: e.target.value }))} placeholder="Storage path or document reference" className="w-full border rounded px-2 py-1.5 text-sm" />
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input type="checkbox" checked={templateForm.isFillable} onChange={(e) => setTemplateForm((f) => ({ ...f, isFillable: e.target.checked }))} />
-                  Fillable PDF
-                </label>
-              </>
-            )}
-            <button onClick={() => createTemplate.mutate()} disabled={createTemplate.isPending || !templateForm.formNumber || !templateForm.name} className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
-              {editingTemplateId ? <><Check className="h-4 w-4" /> Save form</> : <><Plus className="h-4 w-4" /> Add form</>}
-            </button>
-            <div className="pt-2 border-t">
+            <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Test data policy</label>
               <select value={testPolicyId} onChange={(e) => setTestPolicyId(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm">
                 {policyOptions.length === 0 ? (
@@ -923,66 +933,11 @@ export function PolicyFormsAdminPage() {
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <FileText className="h-4 w-4 text-slate-400" />
             <h2 className="text-sm font-semibold text-slate-800">Proposal Documents</h2>
+            <button type="button" onClick={startNewProposalDocument} className="ml-auto inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">
+              <Plus className="h-3.5 w-3.5" /> New setup
+            </button>
           </div>
-          <div className="p-4 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4">
-            <div className="border rounded-lg p-3 space-y-3 bg-slate-50">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-semibold text-slate-800">{editingProposalDocumentId ? 'Edit setup' : 'New setup'}</p>
-                {editingProposalDocumentId && (
-                  <button
-                    type="button"
-                    onClick={() => { setEditingProposalDocumentId(null); setProposalDocumentForm(emptyProposalDocument()) }}
-                    className="text-xs text-slate-500 hover:text-slate-700"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-              <select value={proposalDocumentForm.programConfigurationId ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, programConfigurationId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
-                <option value="">Any program</option>
-                {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
-              </select>
-              <select value={proposalDocumentForm.carrierId} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, carrierId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
-                <option value="">Select carrier</option>
-                {proposalCarrierOptions.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <select value={proposalDocumentForm.lineOfBusiness} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, lineOfBusiness: e.target.value as PolicyLineOfBusiness }))} className="border rounded px-2 py-1.5 text-sm">
-                  {proposalLobOptions.map((lob) => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
-                </select>
-                <select value={proposalDocumentForm.state ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, state: e.target.value }))} className="border rounded px-2 py-1.5 text-sm">
-                  <option value="">{proposalDocumentForm.role === 'StateNotice' ? 'Select state' : 'Any state'}</option>
-                  {proposalStateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <select value={proposalDocumentForm.role} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, role: e.target.value as ProposalDocumentRole }))} className="border rounded px-2 py-1.5 text-sm">
-                  {Object.entries(PROPOSAL_DOCUMENT_ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
-                </select>
-                <input type="number" min={1} value={proposalDocumentForm.sequenceOrder} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, sequenceOrder: Number(e.target.value) || 1 }))} className="border rounded px-2 py-1.5 text-sm" />
-              </div>
-              <select value={proposalDocumentForm.documentTemplateId} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, documentTemplateId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
-                <option value="">Select quote template</option>
-                {activeProposalTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <input type="date" value={proposalDocumentForm.effectiveDate ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, effectiveDate: e.target.value || null }))} className="border rounded px-2 py-1.5 text-sm" />
-                <input type="date" value={proposalDocumentForm.expirationDate ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, expirationDate: e.target.value || null }))} className="border rounded px-2 py-1.5 text-sm" />
-              </div>
-              <textarea value={proposalDocumentForm.notes ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Notes" rows={2} className="w-full border rounded px-2 py-1.5 text-sm" />
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input type="checkbox" checked={proposalDocumentForm.isActive} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, isActive: e.target.checked }))} />
-                Active
-              </label>
-              <button
-                onClick={() => saveProposalDocument.mutate()}
-                disabled={saveProposalDocument.isPending || !proposalDocumentForm.carrierId || !proposalDocumentForm.documentTemplateId || (proposalDocumentForm.role === 'StateNotice' && !proposalDocumentForm.state)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50"
-              >
-                <Check className="h-4 w-4" /> Save setup
-              </button>
-            </div>
-
+          <div className="p-4">
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
@@ -1069,6 +1024,102 @@ export function PolicyFormsAdminPage() {
         </section>
       </div>
       )}
+
+      <Drawer
+        open={templateDrawerOpen}
+        onClose={cancelTemplateEdit}
+        title={editingTemplateId ? `Edit policy form · ${templateForm.formNumber}` : 'New policy form'}
+        destination="Form Library"
+        footer={
+          <>
+            <button type="button" onClick={cancelTemplateEdit} className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              Cancel
+            </button>
+            <button onClick={() => createTemplate.mutate()} disabled={createTemplate.isPending || !templateForm.formNumber || !templateForm.name} className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50">
+              {editingTemplateId ? <><Check className="h-4 w-4" /> Save form</> : <><Plus className="h-4 w-4" /> Add form</>}
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <input value={templateForm.formNumber} onChange={(e) => setTemplateForm((f) => ({ ...f, formNumber: e.target.value }))} placeholder="Form number" className="border rounded px-2 py-1.5 text-sm" />
+          <input value={templateForm.editionDate} onChange={(e) => setTemplateForm((f) => ({ ...f, editionDate: e.target.value }))} placeholder="Edition" className="border rounded px-2 py-1.5 text-sm" />
+        </div>
+        <input value={templateForm.name} onChange={(e) => setTemplateForm((f) => ({ ...f, name: e.target.value }))} placeholder="Form name" className="w-full border rounded px-2 py-1.5 text-sm" />
+        <select value={templateForm.documentTemplateId} onChange={(e) => setTemplateForm((f) => ({ ...f, documentTemplateId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
+          <option value="">Uploaded file (PDF / DOCX / HTML)</option>
+          {policyDocTemplates.map((t) => <option key={t.id} value={t.id}>Authored template: {t.name}</option>)}
+        </select>
+        {templateForm.documentTemplateId ? (
+          <p className="text-xs text-slate-400">Authored in the Document Library (visual builder — tags + repeat blocks). Rendered into the packet automatically; no file upload needed.</p>
+        ) : (
+          <>
+            <input value={templateForm.storagePath} onChange={(e) => setTemplateForm((f) => ({ ...f, storagePath: e.target.value }))} placeholder="Storage path or document reference" className="w-full border rounded px-2 py-1.5 text-sm" />
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <input type="checkbox" checked={templateForm.isFillable} onChange={(e) => setTemplateForm((f) => ({ ...f, isFillable: e.target.checked }))} />
+              Fillable PDF
+            </label>
+          </>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={proposalDrawerOpen}
+        onClose={cancelProposalDocumentEdit}
+        title={editingProposalDocumentId ? 'Edit proposal document setup' : 'New proposal document setup'}
+        destination={proposalDestination}
+        footer={
+          <>
+            <button type="button" onClick={cancelProposalDocumentEdit} className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              Cancel
+            </button>
+            <button
+              onClick={() => saveProposalDocument.mutate()}
+              disabled={saveProposalDocument.isPending || !proposalDocumentForm.carrierId || !proposalDocumentForm.documentTemplateId || (proposalDocumentForm.role === 'StateNotice' && !proposalDocumentForm.state)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm rounded disabled:opacity-50"
+            >
+              <Check className="h-4 w-4" /> Save setup
+            </button>
+          </>
+        }
+      >
+        <select value={proposalDocumentForm.programConfigurationId ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, programConfigurationId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
+          <option value="">Any program</option>
+          {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+        </select>
+        <select value={proposalDocumentForm.carrierId} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, carrierId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
+          <option value="">Select carrier</option>
+          {proposalCarrierOptions.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
+        </select>
+        <div className="grid grid-cols-2 gap-2">
+          <select value={proposalDocumentForm.lineOfBusiness} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, lineOfBusiness: e.target.value as PolicyLineOfBusiness }))} className="border rounded px-2 py-1.5 text-sm">
+            {proposalLobOptions.map((lob) => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
+          </select>
+          <select value={proposalDocumentForm.state ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, state: e.target.value }))} className="border rounded px-2 py-1.5 text-sm">
+            <option value="">{proposalDocumentForm.role === 'StateNotice' ? 'Select state' : 'Any state'}</option>
+            {proposalStateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
+          </select>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <select value={proposalDocumentForm.role} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, role: e.target.value as ProposalDocumentRole }))} className="border rounded px-2 py-1.5 text-sm">
+            {Object.entries(PROPOSAL_DOCUMENT_ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+          </select>
+          <input type="number" min={1} value={proposalDocumentForm.sequenceOrder} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, sequenceOrder: Number(e.target.value) || 1 }))} className="border rounded px-2 py-1.5 text-sm" />
+        </div>
+        <select value={proposalDocumentForm.documentTemplateId} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, documentTemplateId: e.target.value }))} className="w-full border rounded px-2 py-1.5 text-sm">
+          <option value="">Select quote template</option>
+          {activeProposalTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+        </select>
+        <div className="grid grid-cols-2 gap-2">
+          <input type="date" value={proposalDocumentForm.effectiveDate ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, effectiveDate: e.target.value || null }))} className="border rounded px-2 py-1.5 text-sm" />
+          <input type="date" value={proposalDocumentForm.expirationDate ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, expirationDate: e.target.value || null }))} className="border rounded px-2 py-1.5 text-sm" />
+        </div>
+        <textarea value={proposalDocumentForm.notes ?? ''} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Notes" rows={2} className="w-full border rounded px-2 py-1.5 text-sm" />
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={proposalDocumentForm.isActive} onChange={(e) => setProposalDocumentForm((f) => ({ ...f, isActive: e.target.checked }))} />
+          Active
+        </label>
+      </Drawer>
     </div>
   )
 }

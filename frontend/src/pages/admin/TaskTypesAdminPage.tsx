@@ -6,6 +6,7 @@ import { adminTaskTypesApi } from '@/api/admin.api'
 import { rolesApi } from '@/api/roles.api'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { Drawer } from '@/components/common/Drawer'
 import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
 import type { TaskTypeListItem, TaskPriority } from '@/types/task.types'
@@ -76,50 +77,6 @@ export function TaskTypesAdminPage() {
         }
       />
 
-      {showForm && (
-        <div className="admin-panel max-w-xl p-5 space-y-4">
-          <h3 className="admin-panel-title">{editing ? 'Edit Task Type' : 'New Task Type'}</h3>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
-              <label className="sims-field-label">Name *</label>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="sims-input" />
-            </div>
-            <div className="col-span-2">
-              <label className="sims-field-label">Description</label>
-              <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="sims-input" />
-            </div>
-            <div>
-              <label className="sims-field-label">Default Priority</label>
-              <select value={form.defaultPriority} onChange={(e) => setForm({ ...form, defaultPriority: e.target.value as TaskPriority })} className="sims-select">
-                {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="sims-field-label">Assigned Role Template</label>
-              <select value={form.assignedRoleTemplate} onChange={(e) => setForm({ ...form, assignedRoleTemplate: e.target.value })} className="sims-select">
-                <option value="">(unassigned)</option>
-                {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
-                {form.assignedRoleTemplate && !roles.some((role) => role.name === form.assignedRoleTemplate) && (
-                  <option value={form.assignedRoleTemplate}>{form.assignedRoleTemplate} (unknown role)</option>
-                )}
-              </select>
-            </div>
-            <div className="col-span-2">
-              <label className="sims-field-label">Due Date Formula</label>
-              <input value={form.dueDateFormula} onChange={(e) => setForm({ ...form, dueDateFormula: e.target.value })} placeholder="e.g. EffectiveDate-30d" className="sims-input" />
-              <p className="text-xs text-slate-500 mt-1">Format: &lt;anchor&gt;±&lt;n&gt;d — e.g. <code>EffectiveDate-30d</code> (30 days before effective date) or <code>CreatedDate+7d</code>. Validated server-side.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <input type="checkbox" id="active" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
-              <label htmlFor="active" className="text-sm text-slate-700">Active</label>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button disabled={saving || !form.name} onClick={() => save()} className="sd-btn primary">Save</button>
-            <button onClick={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }} className="sd-btn outline">Cancel</button>
-          </div>
-        </div>
-      )}
 
       <div className="admin-panel">
         {types.length === 0 ? (
@@ -158,6 +115,54 @@ export function TaskTypesAdminPage() {
           </table>
         )}
       </div>
+
+      <Drawer
+        open={showForm}
+        onClose={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }}
+        title={editing ? 'Edit Task Type' : 'New Task Type'}
+        footer={
+          <>
+            <button onClick={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }} className="sd-btn outline">Cancel</button>
+            <button disabled={saving || !form.name} onClick={() => save()} className="sd-btn primary">Save</button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2">
+            <label className="sims-field-label">Name *</label>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="sims-input" />
+          </div>
+          <div className="col-span-2">
+            <label className="sims-field-label">Description</label>
+            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="sims-input" />
+          </div>
+          <div>
+            <label className="sims-field-label">Default Priority</label>
+            <select value={form.defaultPriority} onChange={(e) => setForm({ ...form, defaultPriority: e.target.value as TaskPriority })} className="sims-select">
+              {PRIORITY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="sims-field-label">Assigned Role Template</label>
+            <select value={form.assignedRoleTemplate} onChange={(e) => setForm({ ...form, assignedRoleTemplate: e.target.value })} className="sims-select">
+              <option value="">(unassigned)</option>
+              {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
+              {form.assignedRoleTemplate && !roles.some((role) => role.name === form.assignedRoleTemplate) && (
+                <option value={form.assignedRoleTemplate}>{form.assignedRoleTemplate} (unknown role)</option>
+              )}
+            </select>
+          </div>
+          <div className="col-span-2">
+            <label className="sims-field-label">Due Date Formula</label>
+            <input value={form.dueDateFormula} onChange={(e) => setForm({ ...form, dueDateFormula: e.target.value })} placeholder="e.g. EffectiveDate-30d" className="sims-input" />
+            <p className="text-xs text-slate-500 mt-1">Format: &lt;anchor&gt;±&lt;n&gt;d — e.g. <code>EffectiveDate-30d</code> (30 days before effective date) or <code>CreatedDate+7d</code>. Validated server-side.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="active" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
+            <label htmlFor="active" className="text-sm text-slate-700">Active</label>
+          </div>
+        </div>
+      </Drawer>
     </div>
   )
 }

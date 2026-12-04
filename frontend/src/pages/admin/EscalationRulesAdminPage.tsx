@@ -6,6 +6,7 @@ import { adminEscalationRulesApi, adminTaskTypesApi } from '@/api/admin.api'
 import { rolesApi } from '@/api/roles.api'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { Drawer } from '@/components/common/Drawer'
 import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
 import type { EscalationRule } from '@/types/task.types'
@@ -82,78 +83,6 @@ export function EscalationRulesAdminPage() {
         }
       />
 
-      {showForm && (
-        <div className="admin-panel max-w-xl p-5 space-y-4">
-          <h3 className="admin-panel-title">{editing ? 'Edit Rule' : 'New Escalation Rule'}</h3>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="sims-field-label">Task Type (blank = all types)</label>
-              <select
-                value={form.taskTypeId}
-                onChange={(e) => setForm({ ...form, taskTypeId: e.target.value })}
-                className="sims-select"
-              >
-                <option value="">(global — applies to all)</option>
-                {taskTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="sims-field-label">Hours Overdue *</label>
-              <input
-                type="number"
-                min={1}
-                value={form.hoursOverdue}
-                onChange={(e) => setForm({ ...form, hoursOverdue: Number(e.target.value) })}
-                className="sims-input"
-              />
-            </div>
-            <div className="col-span-2">
-              <label className="sims-field-label">Notify Role *</label>
-              <select
-                value={form.notifyRoleName}
-                onChange={(e) => setForm({ ...form, notifyRoleName: e.target.value })}
-                className="sims-select"
-              >
-                <option value="">Select a role…</option>
-                {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
-              </select>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="increasePriority"
-                checked={form.increasePriority}
-                onChange={(e) => setForm({ ...form, increasePriority: e.target.checked })}
-              />
-              <label htmlFor="increasePriority" className="text-sm text-slate-700">Increase priority</label>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="ruleActive"
-                checked={form.isActive}
-                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-              />
-              <label htmlFor="ruleActive" className="text-sm text-slate-700">Active</label>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button
-              disabled={saving || !form.notifyRoleName || form.hoursOverdue < 1}
-              onClick={() => save()}
-              className="sd-btn primary"
-            >
-              Save
-            </button>
-            <button
-              onClick={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }}
-              className="sd-btn outline"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
 
       <div className="admin-panel">
         {rules.length === 0 ? (
@@ -198,6 +127,83 @@ export function EscalationRulesAdminPage() {
           </table>
         )}
       </div>
+
+      <Drawer
+        open={showForm}
+        onClose={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }}
+        title={editing ? 'Edit Rule' : 'New Escalation Rule'}
+        destination={taskTypes.find((t) => t.id === form.taskTypeId)?.name ?? 'All task types'}
+        footer={
+          <>
+            <button
+              onClick={() => { setShowForm(false); setEditing(null); setForm(EMPTY) }}
+              className="sd-btn outline"
+            >
+              Cancel
+            </button>
+            <button
+              disabled={saving || !form.notifyRoleName || form.hoursOverdue < 1}
+              onClick={() => save()}
+              className="sd-btn primary"
+            >
+              Save
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="sims-field-label">Task Type (blank = all types)</label>
+            <select
+              value={form.taskTypeId}
+              onChange={(e) => setForm({ ...form, taskTypeId: e.target.value })}
+              className="sims-select"
+            >
+              <option value="">(global — applies to all)</option>
+              {taskTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="sims-field-label">Hours Overdue *</label>
+            <input
+              type="number"
+              min={1}
+              value={form.hoursOverdue}
+              onChange={(e) => setForm({ ...form, hoursOverdue: Number(e.target.value) })}
+              className="sims-input"
+            />
+          </div>
+          <div className="col-span-2">
+            <label className="sims-field-label">Notify Role *</label>
+            <select
+              value={form.notifyRoleName}
+              onChange={(e) => setForm({ ...form, notifyRoleName: e.target.value })}
+              className="sims-select"
+            >
+              <option value="">Select a role…</option>
+              {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="increasePriority"
+              checked={form.increasePriority}
+              onChange={(e) => setForm({ ...form, increasePriority: e.target.checked })}
+            />
+            <label htmlFor="increasePriority" className="text-sm text-slate-700">Increase priority</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="ruleActive"
+              checked={form.isActive}
+              onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+            />
+            <label htmlFor="ruleActive" className="text-sm text-slate-700">Active</label>
+          </div>
+        </div>
+      </Drawer>
     </div>
   )
 }
