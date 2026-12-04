@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Check, Copy, Pencil, Plus, Save, X } from 'lucide-react'
+import { Check, Copy, Pencil, Plus, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import { carriersApi } from '@/api/carriers.api'
 import { companyLicensesApi } from '@/api/companyLicenses.api'
@@ -10,6 +10,7 @@ import { programConfigurationsApi } from '@/api/programConfigurations.api'
 import { surplusLinesApi } from '@/api/surplusLines.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { PageHeader } from '@/components/common/PageHeader'
+import { Drawer } from '@/components/common/Drawer'
 import { todayLocal } from '@/lib/utils'
 import type { FeeDefinition } from '@/types/fee.types'
 import type { ProgramConfiguration } from '@/types/programConfiguration.types'
@@ -71,6 +72,7 @@ export function SurplusLinesAdminPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [copyTarget, setCopyTarget] = useState('SC')
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
   const { data: setups = [], isLoading } = useQuery({
     queryKey: ['admin', 'surplus-lines', 'setups'],
@@ -164,6 +166,7 @@ export function SurplusLinesAdminPage() {
       setSelectedId(saved.id)
       setEditingId(null)
       setForm(emptySetup())
+      setDrawerOpen(false)
       refresh()
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Surplus lines setup could not be saved')),
@@ -181,6 +184,19 @@ export function SurplusLinesAdminPage() {
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Surplus lines setup could not be copied')),
   })
+
+  function openNewSetup() {
+    setEditingId(null)
+    setForm(emptySetup())
+    setDrawerOpen(true)
+  }
+
+  // Closing the drawer discards the in-progress add/edit so the next open starts clean.
+  function closeDrawer() {
+    setEditingId(null)
+    setForm(emptySetup())
+    setDrawerOpen(false)
+  }
 
   function editSetup(setup: SurplusLinesStateSetup) {
     setEditingId(setup.id)
@@ -226,6 +242,7 @@ export function SurplusLinesAdminPage() {
       affidavitNotes: setup.affidavitNotes,
       companyLicenseId: setup.companyLicenseId,
     })
+    setDrawerOpen(true)
   }
 
   function changeProgram(programId: string) {
@@ -273,6 +290,14 @@ export function SurplusLinesAdminPage() {
     }))
   }
 
+  // Shown under the drawer title so it is clear which scope the setup applies to.
+  const drawerDestination = [
+    selectedProgram?.name ?? 'All programs',
+    carrierOptions.find((c) => c.id === form.carrierId)?.name ?? (selectedProgram ? null : 'All carriers'),
+    form.lineOfBusiness ? LOB_LABELS[form.lineOfBusiness] : (selectedProgram ? null : 'All LOBs'),
+    form.stateCode,
+  ].filter(Boolean).join(' › ')
+
   if (isLoading) return <LoadingSpinner />
 
   return (
@@ -291,6 +316,9 @@ export function SurplusLinesAdminPage() {
             </select>
             <button type="button" className={iconBtn} title="Copy selected setup to state" disabled={!selectedSetup || copySetup.isPending || selectedSetup.stateCode === copyTarget} onClick={() => copySetup.mutate()}>
               <Copy className="h-4 w-4" />
+            </button>
+            <button type="button" onClick={openNewSetup} className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700">
+              <Plus className="h-3.5 w-3.5" /> New setup
             </button>
           </div>
         </div>
@@ -348,17 +376,30 @@ export function SurplusLinesAdminPage() {
         </div>
       </section>
 
-      <section className="rounded-lg border bg-white">
-        <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
-          <h2 className="text-sm font-semibold text-slate-800">{editingId ? 'Edit setup' : 'New setup'}</h2>
-          {editingId && (
-            <button type="button" className={iconBtn} title="Cancel edit" onClick={() => { setEditingId(null); setForm(emptySetup()) }}>
-              <X className="h-4 w-4" />
+      <Drawer
+        open={drawerOpen}
+        onClose={closeDrawer}
+        title={editingId ? `Edit surplus lines setup · ${form.stateCode}` : 'New surplus lines setup'}
+        destination={drawerDestination}
+        footer={
+          <>
+            <button type="button" onClick={closeDrawer} className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              Cancel
             </button>
-          )}
-        </div>
-        <div className="space-y-5 p-5">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => saveSetup.mutate()}
+              disabled={saveSetup.isPending || !form.stateCode || !programScopeAllowsCurrent || !form.licenseNumber.trim() || !form.filingBrokerName.trim()}
+              className="inline-flex items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {editingId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {editingId ? 'Save Setup' : 'Add Setup'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3">
             <SelectField label="Program" value={form.programConfigurationId ?? ''} onChange={changeProgram}>
               <option value="">All programs</option>
               {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
@@ -382,7 +423,7 @@ export function SurplusLinesAdminPage() {
               <option value="Vendor">Vendor</option>
               <option value="Other">Other</option>
             </SelectField>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 grid grid-cols-2 gap-3">
               <CheckInput label="Active" checked={form.isActive} onChange={(value) => setForm((f) => ({ ...f, isActive: value }))} />
               <CheckInput label="Filing required" checked={form.filingRequired} onChange={(value) => setForm((f) => ({ ...f, filingRequired: value }))} />
             </div>
@@ -404,8 +445,8 @@ export function SurplusLinesAdminPage() {
               </SelectField>
               <p className="mt-1 text-xs text-slate-500">Manage licenses under Admin → Company Licenses. Selecting one fills the fields below (still editable).</p>
             </div>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="xl:col-span-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2">
                 <TextInput label="Filing broker" value={form.filingBrokerName} onChange={(value) => setForm((f) => ({ ...f, filingBrokerName: value }))} />
               </div>
               <TextInput label="License number" value={form.licenseNumber} onChange={(value) => setForm((f) => ({ ...f, licenseNumber: value }))} />
@@ -421,7 +462,7 @@ export function SurplusLinesAdminPage() {
 
           <div className="border-t pt-5">
             <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Fees</div>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3">
               <FeeSelect label="SL tax fee" value={form.surplusLinesTaxFeeDefinitionId} fees={taxFees} onChange={(value) => setForm((f) => ({ ...f, surplusLinesTaxFeeDefinitionId: value }))} />
               <FeeSelect label="Stamp fee" value={form.stampingFeeDefinitionId} fees={stampingFees} onChange={(value) => setForm((f) => ({ ...f, stampingFeeDefinitionId: value }))} />
               <FeeSelect label="Filing fee" value={form.filingFeeDefinitionId} fees={fees} onChange={(value) => setForm((f) => ({ ...f, filingFeeDefinitionId: value }))} />
@@ -439,13 +480,13 @@ export function SurplusLinesAdminPage() {
 
           <div className="border-t pt-5">
             <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">State paperwork</div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3">
               <TextArea
                 label="Required filing forms"
                 value={formsJsonToText(form.requiredFilingFormsJson)}
                 onChange={(value) => setForm((f) => ({ ...f, requiredFilingFormsJson: formsTextToJson(value) }))}
               />
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3">
                 <CheckInput label="Diligent search required" checked={form.diligentSearchRequired} onChange={(value) => setForm((f) => ({ ...f, diligentSearchRequired: value }))} />
                 <CheckInput label="Affidavit required" checked={form.affidavitRequired} onChange={(value) => setForm((f) => ({ ...f, affidavitRequired: value }))} />
                 <TextArea label="Diligent search notes" value={form.diligentSearchNotes ?? ''} onChange={(value) => setForm((f) => ({ ...f, diligentSearchNotes: value }))} />
@@ -456,7 +497,7 @@ export function SurplusLinesAdminPage() {
 
           <div className="border-t pt-5">
             <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Wording / notes</div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3">
               <TextArea label="Stamping wording" value={form.stampingWording ?? ''} onChange={(value) => setForm((f) => ({ ...f, stampingWording: value }))} />
               <TextArea label="Required notice" value={form.requiredNoticeText ?? ''} onChange={(value) => setForm((f) => ({ ...f, requiredNoticeText: value }))} />
               <TextArea label="Paperwork notes" value={form.paperworkNotes ?? ''} onChange={(value) => setForm((f) => ({ ...f, paperworkNotes: value }))} />
@@ -464,17 +505,8 @@ export function SurplusLinesAdminPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => saveSetup.mutate()}
-            disabled={saveSetup.isPending || !form.stateCode || !programScopeAllowsCurrent || !form.licenseNumber.trim() || !form.filingBrokerName.trim()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {editingId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {editingId ? 'Save Setup' : 'Add Setup'}
-          </button>
         </div>
-      </section>
+      </Drawer>
 
       {selectedSetup && (
         <section className="rounded-lg border bg-white">

@@ -7,6 +7,7 @@ import { intermediariesApi } from '@/api/intermediaries.api'
 import { feesApi } from '@/api/fees.api'
 import { programConfigurationsApi } from '@/api/programConfigurations.api'
 import { EmptyState } from '@/components/common/EmptyState'
+import { Drawer } from '@/components/common/Drawer'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -535,101 +536,106 @@ export function IntermediariesAdminPage() {
                 )}
               </div>
 
-              {showSetupForm && (
-                <div className="p-4 border-b bg-slate-50 space-y-3">
-                  <div className="grid grid-cols-4 gap-3">
-                    <Field label="Program *">
-                      <select
-                        value={setupForm.programConfigurationId}
-                        onChange={(e) => setSetupForm({ ...setupForm, programConfigurationId: e.target.value, carrierId: '', lineOfBusiness: '' })}
-                        className="sims-input"
-                      >
-                        <option value="">Select program</option>
-                        {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Carrier *">
-                      <select
-                        value={setupForm.carrierId}
-                        onChange={(e) => setSetupForm({ ...setupForm, carrierId: e.target.value, lineOfBusiness: '' })}
-                        disabled={!setupForm.programConfigurationId}
-                        className="sims-input disabled:bg-slate-100"
-                      >
-                        <option value="">Select carrier</option>
-                        {carrierOptions.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Line of Business">
-                      <select
-                        value={setupForm.lineOfBusiness}
-                        onChange={(e) => setSetupForm({ ...setupForm, lineOfBusiness: e.target.value as SetupForm['lineOfBusiness'] })}
-                        disabled={!setupForm.carrierId}
-                        className="sims-input disabled:bg-slate-100"
-                      >
-                        <option value="">All Lines</option>
-                        {lobOptions.map((lob) => <option key={lob.id} value={lob.lineOfBusiness}>{lob.lineOfBusinessLabel}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Brokerage Rate">
-                      <input
-                        type="number"
-                        step="0.000001"
-                        min="0"
-                        max="1"
-                        value={setupForm.brokerageRate}
-                        onChange={(e) => setSetupForm({ ...setupForm, brokerageRate: e.target.value })}
-                        placeholder="0.075"
-                        className="sims-input"
-                      />
-                    </Field>
-                    <Field label="Effective Date *">
-                      <input type="date" value={setupForm.effectiveDate} onChange={(e) => setSetupForm({ ...setupForm, effectiveDate: e.target.value, carrierId: '', lineOfBusiness: '' })} className="sims-input" />
-                    </Field>
-                    <Field label="Expiration Date">
-                      <input type="date" value={setupForm.expirationDate} onChange={(e) => setSetupForm({ ...setupForm, expirationDate: e.target.value })} className="sims-input" />
-                    </Field>
-                    <Field label="Payable Payee">
-                      <select
-                        value={setupForm.payablePayeeId}
-                        onChange={(e) => setSetupForm({ ...setupForm, payablePayeeId: e.target.value })}
-                        disabled={!setupForm.createPayable}
-                        className="sims-input disabled:bg-slate-100"
-                      >
-                        <option value="">Select payee</option>
-                        {payees.map((payee) => <option key={payee.id} value={payee.id}>{payee.name} ({payee.payeeType})</option>)}
-                      </select>
-                    </Field>
-                    <div className="flex flex-col gap-2 pt-5">
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={setupForm.createPayable}
-                          onChange={(e) => setSetupForm({ ...setupForm, createPayable: e.target.checked, payablePayeeId: e.target.checked ? setupForm.payablePayeeId : '' })}
-                          className="rounded"
-                        />
-                        <span className="text-sm text-slate-700">Create payable</span>
-                      </label>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" checked={setupForm.isActive} onChange={(e) => setSetupForm({ ...setupForm, isActive: e.target.checked })} className="rounded" />
-                        <span className="text-sm text-slate-700">Active</span>
-                      </label>
-                    </div>
-                    <div className="col-span-4">
-                      <Field label="Notes">
-                        <input value={setupForm.notes} onChange={(e) => setSetupForm({ ...setupForm, notes: e.target.value })} className="sims-input" />
-                      </Field>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={saveSetup} disabled={saveSetupMutation.isPending} className="sd-btn primary sm">
-                      <Check className="h-3.5 w-3.5" /> Save Setup
-                    </button>
+              <Drawer
+                open={showSetupForm}
+                onClose={resetSetupForm}
+                title={editingSetupId ? 'Edit brokerage setup' : 'Add brokerage setup'}
+                destination={intermediary.name}
+                footer={
+                  <>
                     <button onClick={resetSetupForm} className="sd-btn outline sm">
                       <X className="h-3.5 w-3.5" /> Cancel
                     </button>
+                    <button onClick={saveSetup} disabled={saveSetupMutation.isPending} className="sd-btn primary sm">
+                      <Check className="h-3.5 w-3.5" /> Save Setup
+                    </button>
+                  </>
+                }
+              >
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Program *">
+                    <select
+                      value={setupForm.programConfigurationId}
+                      onChange={(e) => setSetupForm({ ...setupForm, programConfigurationId: e.target.value, carrierId: '', lineOfBusiness: '' })}
+                      className="sims-input"
+                    >
+                      <option value="">Select program</option>
+                      {programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Carrier *">
+                    <select
+                      value={setupForm.carrierId}
+                      onChange={(e) => setSetupForm({ ...setupForm, carrierId: e.target.value, lineOfBusiness: '' })}
+                      disabled={!setupForm.programConfigurationId}
+                      className="sims-input disabled:bg-slate-100"
+                    >
+                      <option value="">Select carrier</option>
+                      {carrierOptions.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Line of Business">
+                    <select
+                      value={setupForm.lineOfBusiness}
+                      onChange={(e) => setSetupForm({ ...setupForm, lineOfBusiness: e.target.value as SetupForm['lineOfBusiness'] })}
+                      disabled={!setupForm.carrierId}
+                      className="sims-input disabled:bg-slate-100"
+                    >
+                      <option value="">All Lines</option>
+                      {lobOptions.map((lob) => <option key={lob.id} value={lob.lineOfBusiness}>{lob.lineOfBusinessLabel}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Brokerage Rate">
+                    <input
+                      type="number"
+                      step="0.000001"
+                      min="0"
+                      max="1"
+                      value={setupForm.brokerageRate}
+                      onChange={(e) => setSetupForm({ ...setupForm, brokerageRate: e.target.value })}
+                      placeholder="0.075"
+                      className="sims-input"
+                    />
+                  </Field>
+                  <Field label="Effective Date *">
+                    <input type="date" value={setupForm.effectiveDate} onChange={(e) => setSetupForm({ ...setupForm, effectiveDate: e.target.value, carrierId: '', lineOfBusiness: '' })} className="sims-input" />
+                  </Field>
+                  <Field label="Expiration Date">
+                    <input type="date" value={setupForm.expirationDate} onChange={(e) => setSetupForm({ ...setupForm, expirationDate: e.target.value })} className="sims-input" />
+                  </Field>
+                  <Field label="Payable Payee">
+                    <select
+                      value={setupForm.payablePayeeId}
+                      onChange={(e) => setSetupForm({ ...setupForm, payablePayeeId: e.target.value })}
+                      disabled={!setupForm.createPayable}
+                      className="sims-input disabled:bg-slate-100"
+                    >
+                      <option value="">Select payee</option>
+                      {payees.map((payee) => <option key={payee.id} value={payee.id}>{payee.name} ({payee.payeeType})</option>)}
+                    </select>
+                  </Field>
+                  <div className="flex flex-col gap-2 pt-5">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={setupForm.createPayable}
+                        onChange={(e) => setSetupForm({ ...setupForm, createPayable: e.target.checked, payablePayeeId: e.target.checked ? setupForm.payablePayeeId : '' })}
+                        className="rounded"
+                      />
+                      <span className="text-sm text-slate-700">Create payable</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={setupForm.isActive} onChange={(e) => setSetupForm({ ...setupForm, isActive: e.target.checked })} className="rounded" />
+                      <span className="text-sm text-slate-700">Active</span>
+                    </label>
+                  </div>
+                  <div className="col-span-2">
+                    <Field label="Notes">
+                      <input value={setupForm.notes} onChange={(e) => setSetupForm({ ...setupForm, notes: e.target.value })} className="sims-input" />
+                    </Field>
                   </div>
                 </div>
-              )}
+              </Drawer>
 
               {intermediary.brokerageSetups.length === 0 ? (
                 <EmptyState

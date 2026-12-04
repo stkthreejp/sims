@@ -8,6 +8,7 @@ import { premiumChargesApi } from '@/api/premiumCharges.api'
 import { programConfigurationsApi } from '@/api/programConfigurations.api'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { Drawer } from '@/components/common/Drawer'
 import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
@@ -285,6 +286,12 @@ export function FeesAdminPage() {
 
   function setPremium<K extends keyof PremiumChargeForm>(key: K, val: PremiumChargeForm[K]) {
     setPremiumChargeForm(p => ({ ...p, [key]: val }))
+  }
+
+  function closePremiumChargeForm() {
+    setShowPremiumChargeForm(false)
+    setEditingPremiumChargeId(null)
+    setPremiumChargeForm(emptyPremiumChargeForm())
   }
 
   function editPremiumCharge(row: CarrierAdditionalInterestRate) {
@@ -759,61 +766,14 @@ export function FeesAdminPage() {
             <p className="text-xs mt-0.5" style={{ color: 'var(--ink-4)' }}>Blank carrier or LOB means the rule applies to all.</p>
           </div>
 
-          {showPremiumChargeForm && (
-            <div className="p-4 border-b space-y-3" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
-              <div className="grid grid-cols-4 gap-3">
-                <Field label="Carrier">
-                  <select value={premiumChargeForm.carrierId ?? ''} onChange={e => setPremium('carrierId', e.target.value || undefined)} className={selectCls}>
-                    <option value="">All Carriers</option>
-                    {carriers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </Field>
-                <Field label="Line of Business">
-                  <select value={premiumChargeForm.lineOfBusiness ?? ''} onChange={e => setPremium('lineOfBusiness', e.target.value || undefined)} className={selectCls}>
-                    <option value="">All LOBs</option>
-                    {ACTIVE_LOBS.map(lob => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
-                  </select>
-                </Field>
-                <Field label="Interest Type">
-                  <select value={premiumChargeForm.coverageType} onChange={e => setPremium('coverageType', e.target.value as AdditionalInterestCoverageType)} className={selectCls}>
-                    {(Object.keys(ADDITIONAL_INTEREST_COVERAGE_LABELS) as AdditionalInterestCoverageType[]).map(k => <option key={k} value={k}>{ADDITIONAL_INTEREST_COVERAGE_LABELS[k]}</option>)}
-                  </select>
-                </Field>
-                <Field label="Charge Method">
-                  <select value={premiumChargeForm.chargeMethod} onChange={e => setPremium('chargeMethod', e.target.value as AdditionalInterestChargeMethod)} className={selectCls}>
-                    {(Object.keys(ADDITIONAL_INTEREST_CHARGE_METHOD_LABELS) as AdditionalInterestChargeMethod[]).map(k => <option key={k} value={k}>{ADDITIONAL_INTEREST_CHARGE_METHOD_LABELS[k]}</option>)}
-                  </select>
-                </Field>
-                <Field label="Per Interest Amount">
-                  <input type="number" step="0.01" value={premiumChargeForm.perInterestAmount ?? ''} onChange={e => setPremium('perInterestAmount', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
-                </Field>
-                <Field label="Blanket Amount">
-                  <input type="number" step="0.01" value={premiumChargeForm.blanketAmount ?? ''} onChange={e => setPremium('blanketAmount', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
-                </Field>
-                <Field label="Minimum">
-                  <input type="number" step="0.01" value={premiumChargeForm.minimumCharge ?? ''} onChange={e => setPremium('minimumCharge', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
-                </Field>
-                <Field label="Maximum">
-                  <input type="number" step="0.01" value={premiumChargeForm.maximumCharge ?? ''} onChange={e => setPremium('maximumCharge', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
-                </Field>
-                <Field label="State">
-                  <select value={premiumChargeForm.state ?? ''} onChange={e => setPremium('state', e.target.value || undefined)} className={selectCls}>
-                    <option value="">All States</option>
-                    {US_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </Field>
-                <Field label="Effective Date">
-                  <input type="date" value={premiumChargeForm.effectiveDate ?? ''} onChange={e => setPremium('effectiveDate', e.target.value || undefined)} className={inputCls} />
-                </Field>
-                <Field label="Expiration Date">
-                  <input type="date" value={premiumChargeForm.expirationDate ?? ''} onChange={e => setPremium('expirationDate', e.target.value || undefined)} className={inputCls} />
-                </Field>
-                <label className="flex items-center gap-2 cursor-pointer pt-6">
-                  <input type="checkbox" checked={premiumChargeForm.isActive} onChange={e => setPremium('isActive', e.target.checked)} className="rounded" />
-                  <span className="text-sm" style={{ color: 'var(--ink-2)' }}>Active</span>
-                </label>
-              </div>
-              <div className="flex gap-2">
+          <Drawer
+            open={showPremiumChargeForm}
+            onClose={closePremiumChargeForm}
+            title={editingPremiumChargeId ? 'Edit premium charge' : 'New premium charge'}
+            destination="Additional interest premium charges"
+            footer={
+              <>
+                <button onClick={closePremiumChargeForm} className="sd-btn outline px-4 py-1.5 text-xs">Cancel</button>
                 <button
                   onClick={() => {
                     if (premiumChargeForm.chargeMethod === 'PerInterest' && !(Number(premiumChargeForm.perInterestAmount) > 0)) { toast.error('Per Interest Amount is required and must be greater than 0 for this charge method'); return }
@@ -825,10 +785,62 @@ export function FeesAdminPage() {
                 >
                   {savingPremiumCharge ? 'Saving...' : 'Save Premium Charge'}
                 </button>
-                <button onClick={() => { setShowPremiumChargeForm(false); setEditingPremiumChargeId(null); setPremiumChargeForm(emptyPremiumChargeForm()) }} className="sd-btn outline px-4 py-1.5 text-xs">Cancel</button>
-              </div>
-            </div>
-          )}
+              </>
+            }
+          >
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Carrier">
+              <select value={premiumChargeForm.carrierId ?? ''} onChange={e => setPremium('carrierId', e.target.value || undefined)} className={selectCls}>
+                <option value="">All Carriers</option>
+                {carriers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Line of Business">
+              <select value={premiumChargeForm.lineOfBusiness ?? ''} onChange={e => setPremium('lineOfBusiness', e.target.value || undefined)} className={selectCls}>
+                <option value="">All LOBs</option>
+                {ACTIVE_LOBS.map(lob => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
+              </select>
+            </Field>
+            <Field label="Interest Type">
+              <select value={premiumChargeForm.coverageType} onChange={e => setPremium('coverageType', e.target.value as AdditionalInterestCoverageType)} className={selectCls}>
+                {(Object.keys(ADDITIONAL_INTEREST_COVERAGE_LABELS) as AdditionalInterestCoverageType[]).map(k => <option key={k} value={k}>{ADDITIONAL_INTEREST_COVERAGE_LABELS[k]}</option>)}
+              </select>
+            </Field>
+            <Field label="Charge Method">
+              <select value={premiumChargeForm.chargeMethod} onChange={e => setPremium('chargeMethod', e.target.value as AdditionalInterestChargeMethod)} className={selectCls}>
+                {(Object.keys(ADDITIONAL_INTEREST_CHARGE_METHOD_LABELS) as AdditionalInterestChargeMethod[]).map(k => <option key={k} value={k}>{ADDITIONAL_INTEREST_CHARGE_METHOD_LABELS[k]}</option>)}
+              </select>
+            </Field>
+            <Field label="Per Interest Amount">
+              <input type="number" step="0.01" value={premiumChargeForm.perInterestAmount ?? ''} onChange={e => setPremium('perInterestAmount', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
+            </Field>
+            <Field label="Blanket Amount">
+              <input type="number" step="0.01" value={premiumChargeForm.blanketAmount ?? ''} onChange={e => setPremium('blanketAmount', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
+            </Field>
+            <Field label="Minimum">
+              <input type="number" step="0.01" value={premiumChargeForm.minimumCharge ?? ''} onChange={e => setPremium('minimumCharge', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
+            </Field>
+            <Field label="Maximum">
+              <input type="number" step="0.01" value={premiumChargeForm.maximumCharge ?? ''} onChange={e => setPremium('maximumCharge', e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />
+            </Field>
+            <Field label="State">
+              <select value={premiumChargeForm.state ?? ''} onChange={e => setPremium('state', e.target.value || undefined)} className={selectCls}>
+                <option value="">All States</option>
+                {US_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="Effective Date">
+              <input type="date" value={premiumChargeForm.effectiveDate ?? ''} onChange={e => setPremium('effectiveDate', e.target.value || undefined)} className={inputCls} />
+            </Field>
+            <Field label="Expiration Date">
+              <input type="date" value={premiumChargeForm.expirationDate ?? ''} onChange={e => setPremium('expirationDate', e.target.value || undefined)} className={inputCls} />
+            </Field>
+            <label className="flex items-center gap-2 cursor-pointer pt-6">
+              <input type="checkbox" checked={premiumChargeForm.isActive} onChange={e => setPremium('isActive', e.target.checked)} className="rounded" />
+              <span className="text-sm" style={{ color: 'var(--ink-2)' }}>Active</span>
+            </label>
+          </div>
+          </Drawer>
 
           {loadingPremiumCharges ? <div className="p-8 flex justify-center"><LoadingSpinner /></div> : (
             <table className="w-full text-sm">
