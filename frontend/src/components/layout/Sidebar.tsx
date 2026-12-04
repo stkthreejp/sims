@@ -1,6 +1,19 @@
-import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Users, FileText, Building2, ShieldCheck, UserCheck, LayoutTemplate, Inbox, CheckSquare, Calendar, GitMerge, AlertOctagon, ListChecks, Receipt, Banknote, ArrowLeftRight, Landmark, Wallet, FileInput, Activity, CalendarCheck, Wifi, BarChart2, Sliders, FlaskConical, KeyRound, Database, Settings2, BookOpenCheck, FileCheck2, Hash, Bot, Boxes, Handshake, FileBarChart2, BadgeCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
+import { LayoutDashboard, FileText, Building2, ShieldCheck, UserCheck, Inbox, CheckSquare, AlertOctagon, Receipt, Banknote, ArrowLeftRight, Landmark, Wallet, FileInput, Activity, CalendarCheck, Wifi, BarChart2, FileCheck2, LayoutGrid, ChevronRight } from 'lucide-react'
 import { usePermissions } from '@/hooks/usePermissions'
+import { visibleAdminGroups, matchesNavPath, type AdminNavGroup } from './adminNav'
+
+const OPEN_GROUPS_KEY = 'sims.sidebar.adminOpenGroups'
+
+function readOpenGroups(): Set<string> {
+  try {
+    const raw = localStorage.getItem(OPEN_GROUPS_KEY)
+    return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+  } catch {
+    return new Set()
+  }
+}
 
 function NavItem({ to, label, icon: Icon }: { to: string; label: string; icon: React.ElementType }) {
   return (
@@ -29,8 +42,70 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   )
 }
 
+function AdminNavGroupItem({ group, open, containsActive, onToggle }: {
+  group: AdminNavGroup
+  open: boolean
+  containsActive: boolean
+  onToggle: () => void
+}) {
+  const Icon = group.icon
+  return (
+    <>
+      <button
+        type="button"
+        className={`nav-item nav-group${containsActive ? ' contains-active' : ''}`}
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <Icon style={{ width: 14, height: 14, flexShrink: 0, opacity: .85 }} />
+        <span style={{ flex: 1, textAlign: 'left' }}>{group.label}</span>
+        <ChevronRight
+          style={{ width: 13, height: 13, flexShrink: 0, opacity: .6, transition: 'transform .12s', transform: open ? 'rotate(90deg)' : 'none' }}
+        />
+      </button>
+      {open && (
+        <div className="nav-sub">
+          {group.items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) => `nav-sub-item${isActive ? ' active' : ''}`}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export function Sidebar() {
   const perms = usePermissions()
+  const { pathname } = useLocation()
+  const adminGroups = visibleAdminGroups(perms)
+  const activeGroupId = adminGroups.find((g) => g.items.some((i) => matchesNavPath(i.to, pathname)))?.id
+  const [openGroups, setOpenGroups] = useState<Set<string>>(readOpenGroups)
+
+  // Always reveal the group holding the current page, so the active link is visible.
+  useEffect(() => {
+    if (activeGroupId && !openGroups.has(activeGroupId)) {
+      setOpenGroups((prev) => new Set(prev).add(activeGroupId))
+    }
+  }, [activeGroupId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    try { localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify([...openGroups])) } catch { /* storage unavailable */ }
+  }, [openGroups])
+
+  const toggleGroup = (id: string) => {
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   return (
     <aside style={{
@@ -82,31 +157,22 @@ export function Sidebar() {
           </>
         )}
 
-        {(perms.canViewUsers || perms.canManageRoles || perms.canManageSystem || perms.canManageUnderwritingControls || perms.canManageUnderwriting || perms.canViewRatingAdmin || perms.canViewTaskAdmin || perms.canViewFeesAdmin || perms.canViewDocumentLibrary || perms.canViewBordereauxAdmin) && (
+        {adminGroups.length > 0 && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {perms.canViewUsers && <NavItem to="/users" label="Users" icon={Users} />}
-            {perms.canManageRoles && <NavItem to="/admin/role-permissions" label="Role Permissions" icon={KeyRound} />}
-            {perms.canManageSystem && <NavItem to="/admin/database-status" label="Database Status" icon={Database} />}
-            {perms.canManageSystem && <NavItem to="/admin/jobs" label="Jobs" icon={Settings2} />}
-            {perms.canManageSystem && <NavItem to="/admin/ai-settings" label="AI Settings" icon={Bot} />}
-            {perms.canManageUnderwritingControls && <NavItem to="/admin/programs" label="Programs" icon={Boxes} />}
-            {perms.canManageSystem && <NavItem to="/admin/intermediaries" label="Intermediaries" icon={Handshake} />}
-            {perms.canManageUnderwritingControls && <NavItem to="/admin/underwriting-controls" label="UW Controls" icon={ShieldCheck} />}
-            {perms.canManageSystem && <NavItem to="/admin/surplus-lines" label="Surplus Lines" icon={FileCheck2} />}
-            {perms.canManageSystem && <NavItem to="/admin/company-licenses" label="Company Licenses" icon={BadgeCheck} />}
-            {perms.canManageSystem && <NavItem to="/admin/legal-requirements" label="Legal Tracker" icon={BookOpenCheck} />}
-            {perms.canViewDocumentLibrary && <NavItem to="/document-library" label="Doc Library" icon={LayoutTemplate} />}
-            {perms.canManageUnderwriting && <NavItem to="/admin/policy-forms" label="Policy Forms" icon={LayoutTemplate} />}
-            {perms.canManageUnderwriting && <NavItem to="/admin/policy-numbers" label="Policy Numbers" icon={Hash} />}
-            {perms.canViewFeesAdmin && <NavItem to="/admin/fees" label="Charges & Fees" icon={Receipt} />}
-            {perms.canViewRatingAdmin && <NavItem to="/admin/rating" label="Rating Plans" icon={Sliders} />}
-            {perms.canViewRatingAdmin && <NavItem to="/admin/rating/shadow" label="Shadow Mode" icon={FlaskConical} />}
-            {perms.canViewBordereauxAdmin && <NavItem to="/admin/bordereaux-profiles" label="Bordereaux Profiles" icon={FileBarChart2} />}
-            {perms.canViewTaskAdmin && <NavItem to="/admin/task-types" label="Task Types" icon={ListChecks} />}
-            {perms.canViewTaskAdmin && <NavItem to="/admin/workflows" label="Workflows" icon={GitMerge} />}
-            {perms.canViewTaskAdmin && <NavItem to="/admin/holiday-calendar" label="Holidays" icon={Calendar} />}
-            {perms.canViewTaskAdmin && <NavItem to="/admin/escalation-rules" label="Escalation" icon={AlertOctagon} />}
+            <NavLink to="/admin" end className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+              <LayoutGrid style={{ width: 14, height: 14, flexShrink: 0, opacity: .85 }} />
+              Admin Home
+            </NavLink>
+            {adminGroups.map((group) => (
+              <AdminNavGroupItem
+                key={group.id}
+                group={group}
+                open={openGroups.has(group.id)}
+                containsActive={group.id === activeGroupId}
+                onToggle={() => toggleGroup(group.id)}
+              />
+            ))}
           </>
         )}
       </nav>

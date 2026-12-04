@@ -910,6 +910,60 @@
 .nav-item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 .nav-item.active:hover { background: var(--accent-soft); color: var(--accent-ink); }
 
+/* Collapsible admin nav groups — sub-menu spec from SIMS UI Guide §08:
+   22px left margin, 10px left padding, 1px --line rule; active sub-item has
+   no background, a 2px --accent bar replaces the rule for that item. */
+.nav-group {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+.nav-group:focus-visible, .nav-sub-item:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+.nav-group.contains-active { color: var(--ink); font-weight: 600; }
+.nav-sub {
+  margin: 1px 0 4px 22px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nav-sub-item {
+  position: relative;
+  display: block;
+  padding: 5px 10px;
+  border-radius: 0 var(--r) var(--r) 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  text-decoration: none;
+  transition: background .1s, color .1s;
+}
+.nav-sub-item:hover { background: var(--hover); color: var(--ink); }
+.nav-sub-item.active { color: var(--accent-ink); font-weight: 600; background: transparent; }
+.nav-sub-item.active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+/* Admin home page — link rows inside each area card */
+.admin-home-link {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r);
+  text-decoration: none;
+  transition: background .1s;
+}
+.admin-home-link:hover { background: var(--hover); }
+.admin-home-link:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+
 /* ============================================================
    Topbar logout (Phase 2e)
    ============================================================ */

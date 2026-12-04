@@ -63,6 +63,7 @@ const ComplianceEvidenceReportPage = lazy(() => import('@/pages/compliance/Compl
 const TaskQueuePage = lazy(() => import('@/pages/tasks/TaskQueuePage').then((m) => ({ default: m.TaskQueuePage })))
 
 // Admin
+const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage').then((m) => ({ default: m.AdminHomePage })))
 const TaskTypesAdminPage = lazy(() => import('@/pages/admin/TaskTypesAdminPage').then((m) => ({ default: m.TaskTypesAdminPage })))
 const WorkflowsAdminPage = lazy(() => import('@/pages/admin/WorkflowsAdminPage').then((m) => ({ default: m.WorkflowsAdminPage })))
 const HolidayCalendarAdminPage = lazy(() => import('@/pages/admin/HolidayCalendarAdminPage').then((m) => ({ default: m.HolidayCalendarAdminPage })))
@@ -275,6 +276,8 @@ export default function App() {
               {/* /tasks is intentionally available to all authenticated users — task queue is not role-restricted */}
               <Route path="/tasks" element={<TaskQueuePage />} />
 
+              {/* Admin home lists only the admin pages the user can open; each linked page keeps its own guard. */}
+              <Route path="/admin" element={<AdminHomePage />} />
               <Route path="/admin/task-types" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <TaskTypesAdminPage />)} />
               <Route path="/admin/workflows" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <WorkflowsAdminPage />)} />
               <Route path="/admin/holiday-calendar" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <HolidayCalendarAdminPage />)} />
