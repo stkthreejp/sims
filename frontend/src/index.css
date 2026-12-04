@@ -103,6 +103,7 @@
 
   /* Layout */
   --sidebar-w:     210px;
+  --rail-w:        72px;  /* proposed UI guide addition: main-area icon rail left of the sidebar */
   --topbar-h:      48px;
   --drawer-w:      560px;
   --container-pad: 28px;
@@ -951,6 +952,30 @@
   width: 2px;
   background: var(--accent);
 }
+
+/* Left rail — main areas (Home, Underwriting, Accounting, Admin). Item states follow
+   the sidebar item spec in SIMS UI Guide §08: rest --ink-3, hover --hover,
+   active --accent-soft background with --accent-ink text and --accent icon. */
+.rail-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 2px 7px;
+  border-radius: var(--r);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--ink-3);
+  text-decoration: none;
+  transition: background .1s, color .1s;
+}
+.rail-item svg { width: 18px; height: 18px; color: var(--ink-3); }
+.rail-item:hover { background: var(--hover); color: var(--ink); }
+.rail-item:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+.rail-item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.rail-item.active svg { color: var(--accent); }
 
 /* Admin home page — link rows inside each area card */
 .admin-home-link {
