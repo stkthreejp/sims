@@ -7,6 +7,7 @@ import { programConfigurationsApi } from '@/api/programConfigurations.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
 import { PageHeader } from '@/components/common/PageHeader'
+import { Drawer } from '@/components/common/Drawer'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { todayLocal } from '@/lib/utils'
 import { US_STATES } from '@/constants/usStates'
@@ -63,6 +64,8 @@ const emptyState = (): ProgramCarrierLobStateUpsert => ({
   notes: '',
 })
 
+type SetupDrawer = 'carrier' | 'lob' | 'state' | 'copy' | null
+
 const inputCls = 'w-full rounded border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-400'
 const miniBtn = 'inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50'
 
@@ -81,6 +84,7 @@ export function ProgramConfigurationAdminPage() {
   const [editingStateId, setEditingStateId] = useState<string | null>(null)
   const [copySource, setCopySource] = useState('TX')
   const [copyTarget, setCopyTarget] = useState('SC')
+  const [drawer, setDrawer] = useState<SetupDrawer>(null)
 
   const { data: programs = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['admin', 'program-configurations'],
@@ -112,10 +116,11 @@ export function ProgramConfigurationAdminPage() {
     setStateParent(null)
     setStateForm(emptyState())
     setEditingStateId(null)
+    setDrawer(null)
   }, [selectedProgram?.id])
 
-  // States already configured on the copy panel's target LOB (the LOB picked in the Add-state form
-  // above, via stateParent). Copying "From" a state that isn't configured here would error server-side,
+  // States already configured on the copy drawer's LOB (the LOB whose Copy button opened it,
+  // via stateParent). Copying "From" a state that isn't configured here would error server-side,
   // so the From list is constrained to these (audit A22).
   const copyParentStates = useMemo(() => {
     if (!selectedProgram || !stateParent) return []
@@ -176,6 +181,7 @@ export function ProgramConfigurationAdminPage() {
       toast.success('Carrier setup saved')
       setCarrierForm(emptyCarrier())
       setEditingCarrierId(null)
+      setDrawer(null)
       refreshPrograms()
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Carrier setup could not be saved')),
@@ -193,6 +199,8 @@ export function ProgramConfigurationAdminPage() {
       toast.success('Line of business setup saved')
       setLobForm(emptyLob())
       setEditingLobId(null)
+      setLobParentCarrierId(null)
+      setDrawer(null)
       refreshPrograms()
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Line of business setup could not be saved')),
@@ -210,6 +218,8 @@ export function ProgramConfigurationAdminPage() {
       toast.success('State setup saved')
       setStateForm(emptyState())
       setEditingStateId(null)
+      setStateParent(null)
+      setDrawer(null)
       refreshPrograms()
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'State setup could not be saved')),
@@ -222,6 +232,8 @@ export function ProgramConfigurationAdminPage() {
     },
     onSuccess: () => {
       toast.success('State setup copied')
+      setStateParent(null)
+      setDrawer(null)
       refreshPrograms()
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'State setup could not be copied')),
@@ -238,6 +250,45 @@ export function ProgramConfigurationAdminPage() {
     })
   }
 
+  function openAddCarrier() {
+    setCarrierForm(emptyCarrier())
+    setEditingCarrierId(null)
+    setDrawer('carrier')
+  }
+
+  function openAddLob(programCarrierId: string) {
+    setLobParentCarrierId(programCarrierId)
+    setLobForm(emptyLob())
+    setEditingLobId(null)
+    setDrawer('lob')
+  }
+
+  function openAddState(programCarrierId: string, lobId: string) {
+    setStateParent({ carrierId: programCarrierId, lobId })
+    setStateForm(emptyState())
+    setEditingStateId(null)
+    setDrawer('state')
+  }
+
+  function openCopyState(programCarrierId: string, lob: ProgramCarrierLineOfBusiness) {
+    setStateParent({ carrierId: programCarrierId, lobId: lob.id })
+    setCopySource(lob.states[0]?.stateCode ?? '')
+    setDrawer('copy')
+  }
+
+  // Closing the drawer discards whatever was in progress, so the next open starts clean.
+  function closeDrawer() {
+    setCarrierForm(emptyCarrier())
+    setEditingCarrierId(null)
+    setLobForm(emptyLob())
+    setEditingLobId(null)
+    setLobParentCarrierId(null)
+    setStateForm(emptyState())
+    setEditingStateId(null)
+    setStateParent(null)
+    setDrawer(null)
+  }
+
   function editCarrier(carrier: ProgramCarrier) {
     setEditingCarrierId(carrier.id)
     setCarrierForm({
@@ -247,6 +298,7 @@ export function ProgramConfigurationAdminPage() {
       expirationDate: carrier.expirationDate,
       notes: carrier.notes ?? '',
     })
+    setDrawer('carrier')
   }
 
   function editLob(programCarrierId: string, lob: ProgramCarrierLineOfBusiness) {
@@ -266,6 +318,7 @@ export function ProgramConfigurationAdminPage() {
       londonInsuranceType: lob.londonInsuranceType ?? 'DIRECT',
       notes: lob.notes ?? '',
     })
+    setDrawer('lob')
   }
 
   function editState(programCarrierId: string, lobId: string, state: ProgramCarrierLobState) {
@@ -278,7 +331,15 @@ export function ProgramConfigurationAdminPage() {
       expirationDate: state.expirationDate,
       notes: state.notes ?? '',
     })
+    setDrawer('state')
   }
+
+  // Names shown in the drawer header so it is always clear where the add/edit lands.
+  const drawerCarrierName = selectedProgram?.carriers.find((c) => c.id === editingCarrierId)?.carrierName
+  const lobCarrier = selectedProgram?.carriers.find((c) => c.id === lobParentCarrierId)
+  const stateCarrier = selectedProgram?.carriers.find((c) => c.id === stateParent?.carrierId)
+  const stateLob = stateCarrier?.linesOfBusiness.find((l) => l.id === stateParent?.lobId)
+  const stateDestination = [selectedProgram?.name, stateCarrier?.carrierName, stateLob?.lineOfBusinessLabel].filter(Boolean).join(' › ')
 
   if (isLoading) return <LoadingSpinner />
   if (isError) return <ErrorState error={error} onRetry={refetch} />
@@ -407,195 +468,216 @@ export function ProgramConfigurationAdminPage() {
               <h2 className="text-sm font-semibold text-slate-800">{selectedProgram.name} setup</h2>
               <p className="mt-1 text-xs text-slate-500">Program to carrier to line of business to state</p>
             </div>
-            <StatusPill active={selectedProgram.isActive} />
+            <div className="flex items-center gap-2">
+              <StatusPill active={selectedProgram.isActive} />
+              <button type="button" className={miniBtn} onClick={openAddCarrier}><Plus className="h-3 w-3" /> Add carrier</button>
+            </div>
           </div>
 
-          <div className="grid gap-5 p-5 xl:grid-cols-[360px_1fr]">
-            <div className="space-y-4">
-              <SetupForm title={editingCarrierId ? 'Edit carrier' : 'Add carrier'}>
-                <SelectField label="Carrier" value={carrierForm.carrierId} onChange={(value) => setCarrierForm((f) => ({ ...f, carrierId: value }))}>
-                  <option value="">Select carrier</option>
-                  {carriers.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
-                </SelectField>
-                <FoundationFields
-                  isActive={carrierForm.isActive}
-                  effectiveDate={carrierForm.effectiveDate}
-                  expirationDate={carrierForm.expirationDate ?? ''}
-                  notes={carrierForm.notes ?? ''}
-                  onChange={(patch) => setCarrierForm((f) => ({ ...f, ...patch }))}
-                />
-                <FormActions
-                  isEditing={!!editingCarrierId}
-                  disabled={!carrierForm.carrierId || saveCarrier.isPending}
-                  onSave={() => saveCarrier.mutate()}
-                  onCancel={() => { setCarrierForm(emptyCarrier()); setEditingCarrierId(null) }}
-                />
-              </SetupForm>
-
-              <SetupForm title={editingLobId ? 'Edit LOB' : 'Add LOB'}>
-                <SelectField label="Carrier setup" value={lobParentCarrierId ?? ''} onChange={(value) => setLobParentCarrierId(value || null)}>
-                  <option value="">Select program carrier</option>
-                  {selectedProgram.carriers.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.carrierName}</option>)}
-                </SelectField>
-                <SelectField label="Line of business" value={lobForm.lineOfBusiness} onChange={(value) => setLobForm((f) => ({ ...f, lineOfBusiness: value as PolicyLineOfBusiness }))}>
-                  {ACTIVE_LOBS.map((lob) => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
-                </SelectField>
-                <FoundationFields
-                  isActive={lobForm.isActive}
-                  effectiveDate={lobForm.effectiveDate}
-                  expirationDate={lobForm.expirationDate ?? ''}
-                  notes={lobForm.notes ?? ''}
-                  onChange={(patch) => setLobForm((f) => ({ ...f, ...patch }))}
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <TextInput label="Billing mode" value={lobForm.billingMode ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, billingMode: value }))} />
-                  <TextInput label="Payment terms" type="number" value={lobForm.paymentTermsDays?.toString() ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, paymentTermsDays: value ? Number(value) : null }))} />
+          <div className="space-y-3 p-5">
+            {selectedProgram.carriers.map((carrier) => (
+              <div key={carrier.id} className="rounded border border-slate-200">
+                <div className="flex items-center justify-between gap-3 border-b bg-slate-50 px-4 py-3">
+                  <div>
+                    <div className="font-medium text-slate-900">{carrier.carrierName}</div>
+                    <div className="text-xs text-slate-500">{dateRange(carrier.effectiveDate, carrier.expirationDate)}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusPill active={carrier.isActive} />
+                    <button type="button" className={miniBtn} onClick={() => openAddLob(carrier.id)}><Plus className="h-3 w-3" /> Add LOB</button>
+                    <button type="button" className={miniBtn} onClick={() => editCarrier(carrier)}><Pencil className="h-3 w-3" /> Edit</button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <TextInput label="London UMR" value={lobForm.londonUmr ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonUmr: value }))} />
-                  <TextInput label="London section" value={lobForm.londonSectionNumber ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonSectionNumber: value }))} />
-                  <TextInput label="London class" value={lobForm.londonClassOfBusiness ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonClassOfBusiness: value }))} />
-                  <TextInput label="London risk code" value={lobForm.londonRiskCode ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonRiskCode: value }))} />
-                  <TextInput label="London insurance type" value={lobForm.londonInsuranceType ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonInsuranceType: value }))} />
+                <div className="space-y-3 p-4">
+                  {carrier.linesOfBusiness.map((lob) => (
+                    <div key={lob.id} className="rounded border border-slate-200">
+                      <div className="flex items-center justify-between gap-3 px-3 py-2">
+                        <div>
+                          <div className="text-sm font-medium text-slate-800">{lob.lineOfBusinessLabel}</div>
+                          <div className="text-xs text-slate-500">{dateRange(lob.effectiveDate, lob.expirationDate)}</div>
+                          {(lob.billingMode || lob.paymentTermsDays != null) && (
+                            <div className="mt-1 text-xs text-slate-500">{[lob.billingMode, lob.paymentTermsDays != null ? `Net ${lob.paymentTermsDays}` : null].filter(Boolean).join(' / ')}</div>
+                          )}
+                          {(lob.londonUmr || lob.londonRiskCode) && (
+                            <div className="mt-1 text-xs text-slate-500">{[lob.londonUmr, lob.londonRiskCode].filter(Boolean).join(' / ')}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusPill active={lob.isActive} />
+                          <button type="button" className={miniBtn} onClick={() => editLob(carrier.id, lob)}><Pencil className="h-3 w-3" /> Edit</button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-3">
+                        {lob.states.map((state) => (
+                          <button
+                            key={state.id}
+                            type="button"
+                            onClick={() => editState(carrier.id, lob.id, state)}
+                            className={`inline-flex items-center gap-2 rounded border px-2 py-1 text-xs ${state.isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}
+                          >
+                            {state.stateCode}
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        ))}
+                        {lob.states.length === 0 && <span className="text-xs text-slate-400">No states configured.</span>}
+                        <div className="ml-auto flex items-center gap-2">
+                          <button type="button" className={miniBtn} onClick={() => openAddState(carrier.id, lob.id)}><Plus className="h-3 w-3" /> Add state</button>
+                          <button
+                            type="button"
+                            className={`${miniBtn} disabled:opacity-50`}
+                            onClick={() => openCopyState(carrier.id, lob)}
+                            disabled={lob.states.length === 0}
+                            title={lob.states.length === 0 ? 'Add a state first, then copy it to others' : 'Copy a configured state to another state'}
+                          >
+                            <Copy className="h-3 w-3" /> Copy state
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {carrier.linesOfBusiness.length === 0 && <div className="text-sm text-slate-400">No lines of business configured.</div>}
                 </div>
-                <FormActions
-                  isEditing={!!editingLobId}
-                  disabled={!lobParentCarrierId || saveLob.isPending}
-                  onSave={() => saveLob.mutate()}
-                  onCancel={() => { setLobForm(emptyLob()); setEditingLobId(null); setLobParentCarrierId(null) }}
-                />
-              </SetupForm>
-
-              <SetupForm title={editingStateId ? 'Edit state' : 'Add state'}>
-                <SelectField label="LOB setup" value={stateParent ? `${stateParent.carrierId}:${stateParent.lobId}` : ''} onChange={(value) => {
-                  const [carrierId, lobId] = value.split(':')
-                  setStateParent(carrierId && lobId ? { carrierId, lobId } : null)
-                }}>
-                  <option value="">Select program carrier LOB</option>
-                  {selectedProgram.carriers.flatMap((carrier) => carrier.linesOfBusiness.map((lob) => (
-                    <option key={lob.id} value={`${carrier.id}:${lob.id}`}>{carrier.carrierName} / {lob.lineOfBusinessLabel}</option>
-                  )))}
-                </SelectField>
-                <SelectField label="State" value={stateForm.stateCode} onChange={(value) => setStateForm((f) => ({ ...f, stateCode: value }))}>
-                  {US_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
-                </SelectField>
-                <FoundationFields
-                  isActive={stateForm.isActive}
-                  effectiveDate={stateForm.effectiveDate}
-                  expirationDate={stateForm.expirationDate ?? ''}
-                  notes={stateForm.notes ?? ''}
-                  onChange={(patch) => setStateForm((f) => ({ ...f, ...patch }))}
-                />
-                <FormActions
-                  isEditing={!!editingStateId}
-                  disabled={!stateParent || saveState.isPending}
-                  onSave={() => saveState.mutate()}
-                  onCancel={() => { setStateForm(emptyState()); setEditingStateId(null); setStateParent(null) }}
-                />
-              </SetupForm>
-
-              <SetupForm title="Copy state setup">
-                {stateParent ? (
-                  <p className="-mt-1 text-xs text-slate-500">
-                    Copies within the LOB selected in <span className="font-medium">Add state</span> above. Pick a configured From state to clone into a To state.
-                  </p>
-                ) : (
-                  <p className="-mt-1 text-xs text-amber-700">Select an LOB in the <span className="font-medium">Add state</span> form above to enable copying.</p>
-                )}
-                <div className="grid grid-cols-2 gap-3">
-                  <SelectField label="From" value={copySource} onChange={setCopySource}>
-                    <option value="">Select configured state</option>
-                    {copyParentStates.map((state) => <option key={state} value={state}>{state}</option>)}
-                  </SelectField>
-                  <SelectField label="To" value={copyTarget} onChange={setCopyTarget}>
-                    {US_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
-                  </SelectField>
+              </div>
+            ))}
+            {selectedProgram.carriers.length === 0 && (
+              <div className="flex min-h-[220px] items-center justify-center rounded border border-dashed border-slate-300 text-sm text-slate-500">
+                <div className="text-center">
+                  <Layers3 className="mx-auto mb-2 h-6 w-6 text-slate-400" />
+                  Add a carrier to start the nested setup.
                 </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {selectedProgram && (
+        <>
+          <Drawer
+            open={drawer === 'carrier'}
+            onClose={closeDrawer}
+            title={editingCarrierId ? `Edit carrier${drawerCarrierName ? ` · ${drawerCarrierName}` : ''}` : 'Add carrier'}
+            destination={selectedProgram.name}
+            footer={
+              <DrawerActions
+                isEditing={!!editingCarrierId}
+                disabled={!carrierForm.carrierId || saveCarrier.isPending}
+                onSave={() => saveCarrier.mutate()}
+                onCancel={closeDrawer}
+              />
+            }
+          >
+            <SelectField label="Carrier" value={carrierForm.carrierId} onChange={(value) => setCarrierForm((f) => ({ ...f, carrierId: value }))}>
+              <option value="">Select carrier</option>
+              {carriers.map((carrier) => <option key={carrier.id} value={carrier.id}>{carrier.name}</option>)}
+            </SelectField>
+            <FoundationFields
+              isActive={carrierForm.isActive}
+              effectiveDate={carrierForm.effectiveDate}
+              expirationDate={carrierForm.expirationDate ?? ''}
+              notes={carrierForm.notes ?? ''}
+              onChange={(patch) => setCarrierForm((f) => ({ ...f, ...patch }))}
+            />
+          </Drawer>
+
+          <Drawer
+            open={drawer === 'lob'}
+            onClose={closeDrawer}
+            title={editingLobId ? 'Edit LOB' : 'Add LOB'}
+            destination={[selectedProgram.name, lobCarrier?.carrierName].filter(Boolean).join(' › ')}
+            footer={
+              <DrawerActions
+                isEditing={!!editingLobId}
+                disabled={!lobParentCarrierId || saveLob.isPending}
+                onSave={() => saveLob.mutate()}
+                onCancel={closeDrawer}
+              />
+            }
+          >
+            <SelectField label="Line of business" value={lobForm.lineOfBusiness} onChange={(value) => setLobForm((f) => ({ ...f, lineOfBusiness: value as PolicyLineOfBusiness }))}>
+              {ACTIVE_LOBS.map((lob) => <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>)}
+            </SelectField>
+            <FoundationFields
+              isActive={lobForm.isActive}
+              effectiveDate={lobForm.effectiveDate}
+              expirationDate={lobForm.expirationDate ?? ''}
+              notes={lobForm.notes ?? ''}
+              onChange={(patch) => setLobForm((f) => ({ ...f, ...patch }))}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <TextInput label="Billing mode" value={lobForm.billingMode ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, billingMode: value }))} />
+              <TextInput label="Payment terms" type="number" value={lobForm.paymentTermsDays?.toString() ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, paymentTermsDays: value ? Number(value) : null }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <TextInput label="London UMR" value={lobForm.londonUmr ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonUmr: value }))} />
+              <TextInput label="London section" value={lobForm.londonSectionNumber ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonSectionNumber: value }))} />
+              <TextInput label="London class" value={lobForm.londonClassOfBusiness ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonClassOfBusiness: value }))} />
+              <TextInput label="London risk code" value={lobForm.londonRiskCode ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonRiskCode: value }))} />
+              <TextInput label="London insurance type" value={lobForm.londonInsuranceType ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonInsuranceType: value }))} />
+            </div>
+          </Drawer>
+
+          <Drawer
+            open={drawer === 'state'}
+            onClose={closeDrawer}
+            title={editingStateId ? `Edit state · ${stateForm.stateCode}` : 'Add state'}
+            destination={stateDestination}
+            footer={
+              <DrawerActions
+                isEditing={!!editingStateId}
+                disabled={!stateParent || saveState.isPending}
+                onSave={() => saveState.mutate()}
+                onCancel={closeDrawer}
+              />
+            }
+          >
+            <SelectField label="State" value={stateForm.stateCode} onChange={(value) => setStateForm((f) => ({ ...f, stateCode: value }))}>
+              {US_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+            </SelectField>
+            <FoundationFields
+              isActive={stateForm.isActive}
+              effectiveDate={stateForm.effectiveDate}
+              expirationDate={stateForm.expirationDate ?? ''}
+              notes={stateForm.notes ?? ''}
+              onChange={(patch) => setStateForm((f) => ({ ...f, ...patch }))}
+            />
+          </Drawer>
+
+          <Drawer
+            open={drawer === 'copy'}
+            onClose={closeDrawer}
+            title="Copy state setup"
+            destination={stateDestination}
+            footer={
+              <>
+                <button type="button" onClick={closeDrawer} className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  Cancel
+                </button>
                 <button
                   type="button"
                   onClick={() => copyState.mutate()}
                   disabled={!stateParent || !copySource || !copyParentStates.includes(copySource) || !copyTarget || copySource === copyTarget || copyState.isPending}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   <Copy className="h-4 w-4" />
-                  Copy Selected LOB State
+                  Copy State
                 </button>
-              </SetupForm>
+              </>
+            }
+          >
+            <p className="text-xs text-slate-500">Pick a configured From state to clone into a To state on this line of business.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <SelectField label="From" value={copySource} onChange={setCopySource}>
+                <option value="">Select configured state</option>
+                {copyParentStates.map((state) => <option key={state} value={state}>{state}</option>)}
+              </SelectField>
+              <SelectField label="To" value={copyTarget} onChange={setCopyTarget}>
+                {US_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+              </SelectField>
             </div>
-
-            <div className="space-y-3">
-              {selectedProgram.carriers.map((carrier) => (
-                <div key={carrier.id} className="rounded border border-slate-200">
-                  <div className="flex items-center justify-between gap-3 border-b bg-slate-50 px-4 py-3">
-                    <div>
-                      <div className="font-medium text-slate-900">{carrier.carrierName}</div>
-                      <div className="text-xs text-slate-500">{dateRange(carrier.effectiveDate, carrier.expirationDate)}</div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusPill active={carrier.isActive} />
-                      <button type="button" className={miniBtn} onClick={() => editCarrier(carrier)}><Pencil className="h-3 w-3" /> Edit</button>
-                    </div>
-                  </div>
-                  <div className="space-y-3 p-4">
-                    {carrier.linesOfBusiness.map((lob) => (
-                      <div key={lob.id} className="rounded border border-slate-200">
-                        <div className="flex items-center justify-between gap-3 px-3 py-2">
-                          <div>
-                            <div className="text-sm font-medium text-slate-800">{lob.lineOfBusinessLabel}</div>
-                            <div className="text-xs text-slate-500">{dateRange(lob.effectiveDate, lob.expirationDate)}</div>
-                            {(lob.billingMode || lob.paymentTermsDays != null) && (
-                              <div className="mt-1 text-xs text-slate-500">{[lob.billingMode, lob.paymentTermsDays != null ? `Net ${lob.paymentTermsDays}` : null].filter(Boolean).join(' / ')}</div>
-                            )}
-                            {(lob.londonUmr || lob.londonRiskCode) && (
-                              <div className="mt-1 text-xs text-slate-500">{[lob.londonUmr, lob.londonRiskCode].filter(Boolean).join(' / ')}</div>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <StatusPill active={lob.isActive} />
-                            <button type="button" className={miniBtn} onClick={() => editLob(carrier.id, lob)}><Pencil className="h-3 w-3" /> Edit</button>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap gap-2 border-t border-slate-100 px-3 py-3">
-                          {lob.states.map((state) => (
-                            <button
-                              key={state.id}
-                              type="button"
-                              onClick={() => editState(carrier.id, lob.id, state)}
-                              className={`inline-flex items-center gap-2 rounded border px-2 py-1 text-xs ${state.isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}
-                            >
-                              {state.stateCode}
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                          ))}
-                          {lob.states.length === 0 && <span className="text-xs text-slate-400">No states configured.</span>}
-                        </div>
-                      </div>
-                    ))}
-                    {carrier.linesOfBusiness.length === 0 && <div className="text-sm text-slate-400">No lines of business configured.</div>}
-                  </div>
-                </div>
-              ))}
-              {selectedProgram.carriers.length === 0 && (
-                <div className="flex min-h-[220px] items-center justify-center rounded border border-dashed border-slate-300 text-sm text-slate-500">
-                  <div className="text-center">
-                    <Layers3 className="mx-auto mb-2 h-6 w-6 text-slate-400" />
-                    Add a carrier to start the nested setup.
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+          </Drawer>
+        </>
       )}
-    </div>
-  )
-}
-
-function SetupForm({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-3 rounded border border-slate-200 p-4">
-      <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-      {children}
     </div>
   )
 }
@@ -625,19 +707,17 @@ function FoundationFields({
   )
 }
 
-function FormActions({ isEditing, disabled, onSave, onCancel }: { isEditing: boolean; disabled: boolean; onSave: () => void; onCancel: () => void }) {
+function DrawerActions({ isEditing, disabled, onSave, onCancel }: { isEditing: boolean; disabled: boolean; onSave: () => void; onCancel: () => void }) {
   return (
-    <div className="flex gap-2">
-      <button type="button" onClick={onSave} disabled={disabled} className="inline-flex flex-1 items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+    <>
+      <button type="button" onClick={onCancel} className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        Cancel
+      </button>
+      <button type="button" onClick={onSave} disabled={disabled} className="inline-flex items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
         {isEditing ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
         {isEditing ? 'Save' : 'Add'}
       </button>
-      {isEditing && (
-        <button type="button" onClick={onCancel} className="inline-flex items-center justify-center rounded border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-          <X className="h-4 w-4" />
-        </button>
-      )}
-    </div>
+    </>
   )
 }
 
