@@ -45,7 +45,7 @@ public class FeesController : ControllerBase
         var payees = await _db.Set<Payee>()
             .Where(p => p.TenantId == 1 && (includeInactive || p.IsActive))
             .OrderBy(p => p.Name)
-            .Select(p => new PayeeOptionDto(p.Id, p.Name, p.PayeeType, p.IsActive))
+            .Select(p => new PayeeOptionDto(p.Id, p.Name, p.PayeeType, p.IsActive, p.ExternalReference))
             .ToListAsync(ct);
 
         return Ok(payees);
@@ -75,7 +75,7 @@ public class FeesController : ControllerBase
         _db.Set<Payee>().Add(payee);
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new PayeeOptionDto(payee.Id, payee.Name, payee.PayeeType, payee.IsActive));
+        return Ok(new PayeeOptionDto(payee.Id, payee.Name, payee.PayeeType, payee.IsActive, payee.ExternalReference));
     }
 
     [HttpPut("payees/{id:long}")]
@@ -102,7 +102,7 @@ public class FeesController : ControllerBase
         payee.IsActive = req.IsActive;
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new PayeeOptionDto(payee.Id, payee.Name, payee.PayeeType, payee.IsActive));
+        return Ok(new PayeeOptionDto(payee.Id, payee.Name, payee.PayeeType, payee.IsActive, payee.ExternalReference));
     }
 
     [HttpGet("definitions")]

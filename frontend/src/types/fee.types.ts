@@ -25,6 +25,18 @@ export interface PayeeOption {
   name: string
   payeeType: string
   isActive?: boolean
+  externalReference?: string | null
+}
+
+// Must match FeesController.PayeeTypes (server-side whitelist).
+export const PAYEE_TYPES = ['TaxFilingService', 'Broker', 'PremiumFinance', 'Carrier', 'Other'] as const
+export type PayeeType = typeof PAYEE_TYPES[number]
+export const PAYEE_TYPE_LABELS: Record<PayeeType, string> = {
+  TaxFilingService: 'Tax / Filing Office',
+  Broker: 'Broker',
+  PremiumFinance: 'Premium Finance',
+  Carrier: 'Carrier',
+  Other: 'Other / Fee Vendor',
 }
 
 export interface FeePremiumBracket {

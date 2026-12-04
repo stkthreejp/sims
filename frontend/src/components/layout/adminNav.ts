@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Users, KeyRound, Boxes, Handshake, ShieldCheck, Hash, FileCheck2, BadgeCheck, BookOpenCheck,
   LayoutTemplate, Sliders, FlaskConical, Receipt, FileBarChart2, ListChecks, GitMerge, Calendar,
-  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server,
+  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server, HandCoins,
 } from 'lucide-react'
 import type { usePermissions } from '@/hooks/usePermissions'
 
@@ -79,6 +79,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { to: '/admin/rating', label: 'Rating Plans', icon: Sliders, description: 'Rating plans and versions by line.', visible: (p) => p.canViewRatingAdmin },
       { to: '/admin/rating/shadow', label: 'Shadow Mode', icon: FlaskConical, description: 'Compare engine results to the spreadsheet before cutover.', visible: (p) => p.canViewRatingAdmin },
       { to: '/admin/fees', label: 'Charges & Fees', icon: Receipt, description: 'Premium charges, taxes and fee rules.', visible: (p) => p.canViewFeesAdmin },
+      { to: '/admin/payees', label: 'Payees', icon: HandCoins, description: 'Tax offices, brokers and vendors that fee payables go to.', visible: (p) => p.canManageSystem },
       { to: '/admin/bordereaux-profiles', label: 'Bordereaux Profiles', icon: FileBarChart2, description: 'Bordereaux report profiles.', visible: (p) => p.canViewBordereauxAdmin },
     ],
   },

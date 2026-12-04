@@ -69,6 +69,7 @@ const WorkflowsAdminPage = lazy(() => import('@/pages/admin/WorkflowsAdminPage')
 const HolidayCalendarAdminPage = lazy(() => import('@/pages/admin/HolidayCalendarAdminPage').then((m) => ({ default: m.HolidayCalendarAdminPage })))
 const EscalationRulesAdminPage = lazy(() => import('@/pages/admin/EscalationRulesAdminPage').then((m) => ({ default: m.EscalationRulesAdminPage })))
 const FeesAdminPage = lazy(() => import('@/pages/admin/FeesAdminPage').then((m) => ({ default: m.FeesAdminPage })))
+const PayeesAdminPage = lazy(() => import('@/pages/admin/PayeesAdminPage').then((m) => ({ default: m.PayeesAdminPage })))
 const PolicyFormsAdminPage = lazy(() => import('@/pages/admin/PolicyFormsAdminPage').then((m) => ({ default: m.PolicyFormsAdminPage })))
 const PolicyNumbersAdminPage = lazy(() => import('@/pages/admin/PolicyNumbersAdminPage').then((m) => ({ default: m.PolicyNumbersAdminPage })))
 const AdminRatingPage = lazy(() => import('@/pages/admin/AdminRatingPage').then((m) => ({ default: m.AdminRatingPage })))
@@ -283,6 +284,7 @@ export default function App() {
               <Route path="/admin/holiday-calendar" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <HolidayCalendarAdminPage />)} />
               <Route path="/admin/escalation-rules" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <EscalationRulesAdminPage />)} />
               <Route path="/admin/fees" element={withAllPermissions([Permissions.NavAdminFees, Permissions.AdminSystemManage], <FeesAdminPage />)} />
+              <Route path="/admin/payees" element={withPermission(Permissions.AdminSystemManage, <PayeesAdminPage />)} />
               <Route path="/admin/policy-forms" element={withPermission(Permissions.UnderwritingManage, <PolicyFormsAdminPage />)} />
               <Route path="/admin/policy-numbers" element={withPermission(Permissions.UnderwritingManage, <PolicyNumbersAdminPage />)} />
               <Route path="/admin/rating" element={withAllPermissions([Permissions.NavAdminRating, Permissions.RatingAdmin], <AdminRatingPage />)} />

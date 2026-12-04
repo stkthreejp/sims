@@ -321,6 +321,21 @@ public class FeeAdminService : IFeeAdminService
             return Result<ResolvedFeeProgramScope>.Failure("CALC_TYPE_INVALID", "Calc type must be Flat, Percent, or Stratified.");
         if (req.PercentOfNet)
             return Result<ResolvedFeeProgramScope>.Failure("PERCENT_OF_NET_UNSUPPORTED", "Percent-of-net fees are not supported; configure a gross percent instead.");
+
+        // Bind/endorsement never pass package, flat-cancellation, original-binder, state-count,
+        // transaction-type or license-type context to the fee engine (it always assumes new
+        // business, original binder, one state), so each of these settings would silently stop
+        // the fee from ever being charged. Reject them until that context is wired through.
+        var feeBlockingSettings = new List<string>();
+        if (req.ApplyWhenPackagePolicyOnly) feeBlockingSettings.Add("Apply when Package Policy Only");
+        if (req.AppliesToFlatCancellations) feeBlockingSettings.Add("Only applies to flat cancellations");
+        if (req.ExcludeOnOriginalBinder) feeBlockingSettings.Add("Exclude on Original Binder");
+        if (req.StateCountMin.HasValue || req.StateCountMax.HasValue) feeBlockingSettings.Add("Min/Max States");
+        if (!string.IsNullOrWhiteSpace(req.ExcludedPolicyTransactionTypes)) feeBlockingSettings.Add("Exclude on Policy Transaction Types");
+        if (!string.IsNullOrWhiteSpace(req.LicenseType)) feeBlockingSettings.Add("License Type");
+        if (feeBlockingSettings.Count > 0)
+            return Result<ResolvedFeeProgramScope>.Failure("FEE_SETTING_UNSUPPORTED",
+                $"These settings are not supported yet and would stop the fee from ever being charged: {string.Join(", ", feeBlockingSettings)}.");
         if (!await Db.Set<FeeDefinition>().AnyAsync(d => d.Id == req.FeeDefinitionId, ct))
             return Result<ResolvedFeeProgramScope>.Failure("FEE_DEFINITION_NOT_FOUND", "The selected fee definition was not found.");
 

@@ -21,7 +21,8 @@ public record PayeeOptionDto(
     long Id,
     string Name,
     string PayeeType,
-    bool IsActive = true
+    bool IsActive = true,
+    string? ExternalReference = null
 );
 
 public record UpsertPayeeRequest(

@@ -570,6 +570,41 @@ public class FeeAdminProgramScopeTests
         Assert.Equal("PERCENT_OF_NET_UNSUPPORTED", result.ErrorCode);
     }
 
+    [Theory]
+    [InlineData("ApplyWhenPackagePolicyOnly")]
+    [InlineData("AppliesToFlatCancellations")]
+    [InlineData("ExcludeOnOriginalBinder")]
+    [InlineData("StateCountMin")]
+    [InlineData("StateCountMax")]
+    [InlineData("ExcludedPolicyTransactionTypes")]
+    [InlineData("LicenseType")]
+    public async Task CreateVersionAsync_RejectsSettingsThatWouldBlockTheFee(string setting)
+    {
+        await using var db = CreateDb();
+        var fee = BuildFee("MGA", "MGA Fee", "PolicyFee", 100);
+        db.Add(fee);
+        await db.SaveChangesAsync();
+
+        var baseRequest = ValidRequest(fee.Id);
+        var request = setting switch
+        {
+            "ApplyWhenPackagePolicyOnly" => baseRequest with { ApplyWhenPackagePolicyOnly = true },
+            "AppliesToFlatCancellations" => baseRequest with { AppliesToFlatCancellations = true },
+            "ExcludeOnOriginalBinder" => baseRequest with { ExcludeOnOriginalBinder = true },
+            "StateCountMin" => baseRequest with { StateCountMin = 2 },
+            "StateCountMax" => baseRequest with { StateCountMax = 3 },
+            "ExcludedPolicyTransactionTypes" => baseRequest with { ExcludedPolicyTransactionTypes = "Renewal" },
+            "LicenseType" => baseRequest with { LicenseType = "Non-Admitted" },
+            _ => throw new ArgumentOutOfRangeException(nameof(setting))
+        };
+
+        var result = await new FeeAdminService(new TestServiceProvider(db)).CreateVersionAsync(Guid.NewGuid(), request);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("FEE_SETTING_UNSUPPORTED", result.ErrorCode);
+        Assert.Empty(await db.Set<FeeRuleVersion>().ToListAsync());
+    }
+
     [Fact]
     public async Task CreateVersionAsync_RejectsMissingFeeDefinition()
     {

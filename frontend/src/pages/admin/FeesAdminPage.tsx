@@ -14,7 +14,7 @@ import { getApiErrorMessage } from '@/lib/apiError'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { parseDateOnly, todayLocal } from '@/lib/utils'
 import { US_STATES } from '@/constants/usStates'
-import type { FeeDefinition, FeeRuleVersion } from '@/types/fee.types'
+import { PAYEE_TYPES, PAYEE_TYPE_LABELS, type FeeDefinition, type FeeRuleVersion, type PayeeType } from '@/types/fee.types'
 import type { ProgramConfiguration } from '@/types/programConfiguration.types'
 import { ACTIVE_LOBS, LOB_LABELS, type PolicyLineOfBusiness } from '@/types/quote.types'
 import {
@@ -107,6 +107,7 @@ export function FeesAdminPage() {
   const [showPremiumChargeForm, setShowPremiumChargeForm] = useState(false)
   const [editingPremiumChargeId, setEditingPremiumChargeId] = useState<string | null>(null)
   const [premiumChargeForm, setPremiumChargeForm] = useState<PremiumChargeForm>(emptyPremiumChargeForm())
+  const [newPayee, setNewPayee] = useState<{ name: string; payeeType: PayeeType } | null>(null)
 
   useUnsavedChangesGuard(versionDirty && (view === 'edit-version' || view === 'new-version'))
 
@@ -171,6 +172,18 @@ export function FeesAdminPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'Save failed')),
   })
 
+  const { mutate: createPayee, isPending: creatingPayee } = useMutation({
+    mutationFn: () => feesApi.createPayee({ name: newPayee!.name, payeeType: newPayee!.payeeType }),
+    onSuccess: (payee) => {
+      toast.success(`Payee "${payee.name}" added`)
+      qc.invalidateQueries({ queryKey: ['admin', 'fees', 'payees'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'payees'] })
+      set('payablePayeeId', payee.id)
+      setNewPayee(null)
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not add payee')),
+  })
+
   const { mutate: disableVersion } = useMutation({
     mutationFn: () => feesApi.disableVersion(editingVersion!.id, todayLocal()),
     onSuccess: () => { toast.success('Version disabled'); qc.invalidateQueries({ queryKey: ['admin', 'fees', 'versions', selectedDef?.id] }); setView('versions') },
@@ -212,11 +225,12 @@ export function FeesAdminPage() {
       : { ...EMPTY, feeDefinitionId: selectedDef!.id })
     setNewVersionFrom(cloneFrom?.id)
     setVersionDirty(false)
+    setNewPayee(null)
     setView('new-version')
   }
 
   function openEditVersion(v: FeeRuleVersion) {
-    setEditingVersion(v); setForm({ ...v }); setVersionDirty(false); setView('edit-version')
+    setEditingVersion(v); setForm({ ...v }); setVersionDirty(false); setNewPayee(null); setView('edit-version')
   }
 
   function set<K extends keyof VersionForm>(key: K, val: VersionForm[K]) {
@@ -389,15 +403,9 @@ export function FeesAdminPage() {
             </Field>
           )}
           {form.calcType === 'Percent' && (
-            <>
-              <Field label="Percent Rate (e.g. 0.0485 = 4.85%)">
-                <input type="number" step="0.000001" value={form.percentRate ?? ''} onChange={e => set('percentRate', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
-              </Field>
-              <label className="flex items-center gap-2 cursor-pointer col-span-2">
-                <input type="checkbox" checked={form.percentOfNet} onChange={e => set('percentOfNet', e.target.checked)} className="rounded" />
-                <span className="text-sm" style={{ color: 'var(--ink-2)' }}>% of Net Premium (instead of gross)</span>
-              </label>
-            </>
+            <Field label="Percent Rate (e.g. 0.0485 = 4.85%)">
+              <input type="number" step="0.000001" value={form.percentRate ?? ''} onChange={e => set('percentRate', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
+            </Field>
           )}
           {form.calcType === 'Stratified' && (
             <div className="col-span-2">
@@ -473,13 +481,6 @@ export function FeesAdminPage() {
             </select>
             {programScopeMissingLob && <p className="mt-1 text-xs" style={{ color: 'var(--bad-fg)' }}>Select a line of business before choosing a state.</p>}
           </Field>
-          <Field label="License Type">
-            <select value={form.licenseType ?? ''} onChange={e => set('licenseType', e.target.value || null)} className={selectCls}>
-              <option value="">All</option>
-              <option value="Admitted">Admitted</option>
-              <option value="Non-Admitted">Non-Admitted</option>
-            </select>
-          </Field>
         </div>
 
         {/* Maximums */}
@@ -498,40 +499,13 @@ export function FeesAdminPage() {
         <div className="grid grid-cols-3 gap-4">
           <label className="flex items-center gap-2 cursor-pointer col-span-3">
             <input type="checkbox" checked={form.applyAutomatically} onChange={e => set('applyAutomatically', e.target.checked)} className="rounded" />
-            <span className="text-sm" style={{ color: 'var(--ink-2)' }}>Apply Automatically</span>
+            <span className="text-sm" style={{ color: 'var(--ink-2)' }}>Apply Automatically (unchecked = never charged; fees can't be added by hand)</span>
           </label>
-          {([
-            ['applyWhenPackagePolicyOnly', 'Apply when Package Policy Only'],
-            ['doNotApplyWhenPackagePolicyOnly', 'Do not apply when Package Policy Only'],
-            ['applyToChildLines', 'Apply to Child Lines'],
-            ['applyOnlyOnce', 'Apply Only Once'],
-            ['onlyAppliesToIssuanceState', 'Only applies to state of issuance'],
-            ['appliesToFlatCancellations', 'Only applies to flat cancellations'],
-            ['mandatoryCharge', 'Mandatory Charge'],
-          ] as [keyof VersionForm, string][]).map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={!!form[key]} onChange={e => set(key, e.target.checked as any)} className="rounded" />
-              <span className="text-sm" style={{ color: 'var(--ink-2)' }}>{label}</span>
-            </label>
-          ))}
           <Field label="Min Premium ($)">
             <input type="number" step="0.01" value={form.premiumMinThreshold ?? ''} onChange={e => set('premiumMinThreshold', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
           </Field>
           <Field label="Max Premium ($)">
             <input type="number" step="0.01" value={form.premiumMaxThreshold ?? ''} onChange={e => set('premiumMaxThreshold', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
-          </Field>
-          <Field label="Threshold Basis">
-            <select value={form.premiumThresholdBasis ?? ''} onChange={e => set('premiumThresholdBasis', e.target.value || null)} className={selectCls}>
-              <option value="">—</option>
-              <option value="ByLine">By Line</option>
-              <option value="ByPolicy">By Policy</option>
-            </select>
-          </Field>
-          <Field label="Min States">
-            <input type="number" step="1" value={form.stateCountMin ?? ''} onChange={e => set('stateCountMin', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
-          </Field>
-          <Field label="Max States">
-            <input type="number" step="1" value={form.stateCountMax ?? ''} onChange={e => set('stateCountMax', e.target.value ? Number(e.target.value) : null)} className={inputCls} />
           </Field>
         </div>
 
@@ -546,57 +520,50 @@ export function FeesAdminPage() {
             </select>
           </Field>
           {form.payableRouting === 'Entity' && (
-            <Field label="Third Party / Vendor">
-              <select value={form.payablePayeeId ?? ''} onChange={e => set('payablePayeeId', e.target.value ? Number(e.target.value) : null)} className={selectCls}>
-                <option value="">Select payee</option>
-                {payees.map(payee => (
-                  <option key={payee.id} value={payee.id}>
-                    {payee.name} ({payee.payeeType})
-                  </option>
-                ))}
-              </select>
+            <div>
+              <Field label="Third Party / Vendor">
+                <select value={form.payablePayeeId ?? ''} onChange={e => set('payablePayeeId', e.target.value ? Number(e.target.value) : null)} className={selectCls}>
+                  <option value="">Select payee</option>
+                  {payees.map(payee => (
+                    <option key={payee.id} value={payee.id}>
+                      {payee.name} ({payee.payeeType})
+                    </option>
+                  ))}
+                </select>
+              </Field>
               {missingVendorPayee && <p className="mt-1 text-xs" style={{ color: 'var(--bad-fg)' }}>Select the vendor that will receive the monthly payable.</p>}
-            </Field>
+              {newPayee ? (
+                <div className="mt-2 flex items-center gap-2">
+                  <input value={newPayee.name} onChange={e => setNewPayee({ ...newPayee, name: e.target.value })} placeholder="New payee name" className={inputCls} />
+                  <select value={newPayee.payeeType} onChange={e => setNewPayee({ ...newPayee, payeeType: e.target.value as PayeeType })} className={selectCls}>
+                    {PAYEE_TYPES.map(t => <option key={t} value={t}>{PAYEE_TYPE_LABELS[t]}</option>)}
+                  </select>
+                  <button type="button" onClick={() => createPayee()} disabled={creatingPayee || !newPayee.name.trim()} className="sd-btn primary px-3 py-1.5 text-xs disabled:opacity-50">Add</button>
+                  <button type="button" onClick={() => setNewPayee(null)} className="sd-btn outline px-3 py-1.5 text-xs">Cancel</button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setNewPayee({ name: '', payeeType: 'Other' })} className="mt-1 text-xs hover:underline" style={{ color: 'var(--accent-ink)' }}>
+                  + New payee
+                </button>
+              )}
+            </div>
           )}
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={form.masterPayeeWhenHomeState} onChange={e => set('masterPayeeWhenHomeState', e.target.checked)} className="rounded" />
-            <span className="text-sm" style={{ color: 'var(--ink-2)' }}>Master payee when home state</span>
-          </label>
         </div>
 
         <SectionHeader label="Exclusions and Behavior Flags" />
         <div className="grid grid-cols-3 gap-3">
           {([
-            ['commissionable', 'Commissionable'],
-            ['sendToAccounting', 'Send to Accounting'],
-            ['excludeTerrorism', 'Exclude Terrorism'],
+            ['sendToAccounting', 'Send to Accounting (unchecked = never charged)'],
             ['multiplyByLocations', 'Multiply by Locations'],
             ['multiplyByVehicles', 'Multiply by Vehicles'],
-            ['splitByParticipation', 'Split by Participation'],
             ['excludeWhenNotFiling', 'Exclude When Not Filing'],
             ['excludeOnEndorsements', 'Exclude on Endorsements'],
-            ['excludeOnRenewal', 'Exclude on Renewal'],
-            ['excludeOnOriginalBinder', 'Exclude on Original Binder'],
-            ['excludeOnMultiCarrierPolicy', 'Exclude on Multi-Carrier Policy'],
-            ['payHomeState', 'Pay Home State'],
           ] as [keyof VersionForm, string][]).map(([key, label]) => (
             <label key={key} className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={!!form[key]} onChange={e => set(key, e.target.checked as any)} className="rounded" />
               <span className="text-sm" style={{ color: 'var(--ink-2)' }}>{label}</span>
             </label>
           ))}
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Installment Behavior">
-            <select value={form.installmentBehavior} onChange={e => set('installmentBehavior', e.target.value)} className={selectCls}>
-              <option value="PerInstallment">Per Installment</option>
-              <option value="DownpaymentOnly">Downpayment Only</option>
-            </select>
-          </Field>
-          <Field label="Exclude on Policy Transaction Types">
-            <input value={form.excludedPolicyTransactionTypes ?? ''} onChange={e => set('excludedPolicyTransactionTypes', e.target.value || null)} placeholder="Renewal, Cancellation, Audit" className={inputCls} />
-          </Field>
         </div>
 
         <Field label="Notes">
