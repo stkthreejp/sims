@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { LayoutDashboard, FileText, Building2, ShieldCheck, UserCheck, Inbox, CheckSquare, AlertOctagon, Receipt, Banknote, ArrowLeftRight, Landmark, Wallet, FileInput, Activity, CalendarCheck, Wifi, BarChart2, FileCheck2, LayoutGrid, ChevronRight } from 'lucide-react'
+import { LayoutGrid, ChevronRight } from 'lucide-react'
 import { usePermissions } from '@/hooks/usePermissions'
 import { visibleAdminGroups, matchesNavPath, type AdminNavGroup } from './adminNav'
+import type { VisibleArea } from './appNav'
 
 const OPEN_GROUPS_KEY = 'sims.sidebar.adminOpenGroups'
 
@@ -24,21 +25,6 @@ function NavItem({ to, label, icon: Icon }: { to: string; label: string; icon: R
       <Icon style={{ width: 14, height: 14, flexShrink: 0, opacity: .85 }} />
       {label}
     </NavLink>
-  )
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{
-      padding: '14px 10px 4px',
-      fontSize: 9.5,
-      fontWeight: 700,
-      letterSpacing: '.07em',
-      textTransform: 'uppercase',
-      color: 'var(--ink-4)',
-    }}>
-      {children}
-    </div>
   )
 }
 
@@ -80,7 +66,8 @@ function AdminNavGroupItem({ group, open, containsActive, onToggle }: {
   )
 }
 
-export function Sidebar() {
+// Shows only the menu of the area selected in the left rail.
+export function Sidebar({ area }: { area: VisibleArea | undefined }) {
   const perms = usePermissions()
   const { pathname } = useLocation()
   const adminGroups = visibleAdminGroups(perms)
@@ -116,50 +103,24 @@ export function Sidebar() {
       flexDirection: 'column',
       flexShrink: 0,
     }}>
-      {/* Logo */}
+      {/* Area title — lines up with the topbar */}
       <div style={{
-        padding: '14px 16px',
+        padding: '0 16px',
         borderBottom: '1px solid var(--line)',
         display: 'flex',
-        justifyContent: 'center',
         alignItems: 'center',
         minHeight: 'var(--topbar-h)',
+        fontSize: 13,
+        fontWeight: 600,
+        color: 'var(--ink)',
       }}>
-        <img src="/logo.png" alt="Specialty Market Managers" style={{ height: 32, width: 'auto' }} />
+        {area?.label}
       </div>
 
       {/* Nav */}
-      <nav style={{ flex: 1, padding: '8px 8px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <NavItem to="/dashboard" label="Dashboard" icon={LayoutDashboard} />
-        {perms.canViewInbox && <NavItem to="/inbox" label="Inbox" icon={Inbox} />}
-        <NavItem to="/tasks" label="My Tasks" icon={CheckSquare} />
-        {perms.canViewInsureds && <NavItem to="/insureds" label="Insureds" icon={Building2} />}
-        {perms.canViewPolicies && <NavItem to="/policies" label="Policies" icon={FileText} />}
-        {perms.canViewSubmissions && <NavItem to="/submissions" label="Submissions" icon={FileText} />}
-        {perms.canViewClaims && <NavItem to="/claims" label="Claims" icon={AlertOctagon} />}
-        {perms.canViewCarriers && <NavItem to="/carriers" label="Carriers" icon={ShieldCheck} />}
-        {perms.canViewAgents && <NavItem to="/agents" label="Agents" icon={UserCheck} />}
-        {perms.canViewReports && <NavItem to="/reports" label="Reports" icon={BarChart2} />}
-        {perms.canViewComplianceDocumentation && <NavItem to="/compliance-documentation" label="Compliance Docs" icon={FileCheck2} />}
-
-        {perms.canViewBilling && (
+      <nav aria-label={area ? `${area.label} menu` : undefined} style={{ flex: 1, padding: '8px 8px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {area?.id === 'admin' ? (
           <>
-            <SectionLabel>Accounting</SectionLabel>
-            <NavItem to="/billing/invoices" label="Invoices" icon={Receipt} />
-            <NavItem to="/billing/receipts" label="Receipts" icon={Banknote} />
-            <NavItem to="/billing/cash-application" label="Cash Application" icon={ArrowLeftRight} />
-            <NavItem to="/billing/cash-distribution" label="Cash Distribution" icon={Landmark} />
-            <NavItem to="/billing/disbursements" label="Disbursements" icon={Wallet} />
-            <NavItem to="/billing/statement-reconciliation" label="Statement Recon" icon={FileInput} />
-            <NavItem to="/billing/activity" label="Activity" icon={Activity} />
-            <NavItem to="/billing/period-close" label="Period Close" icon={CalendarCheck} />
-            <NavItem to="/billing/sync-health" label="Sync Health" icon={Wifi} />
-          </>
-        )}
-
-        {adminGroups.length > 0 && (
-          <>
-            <SectionLabel>Admin</SectionLabel>
             <NavLink to="/admin" end className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <LayoutGrid style={{ width: 14, height: 14, flexShrink: 0, opacity: .85 }} />
               Admin Home
@@ -174,6 +135,8 @@ export function Sidebar() {
               />
             ))}
           </>
+        ) : (
+          area?.items.map((item) => <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} />)
         )}
       </nav>
     </aside>
