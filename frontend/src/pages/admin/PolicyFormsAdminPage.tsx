@@ -9,6 +9,7 @@ import { policiesApi } from '@/api/policies.api'
 import { documentTemplatesApi } from '@/api/documentTemplates.api'
 import { proposalDocumentsApi } from '@/api/proposalDocuments.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { Tabs, tabPanelProps } from '@/components/common/Tabs'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { US_STATES } from '@/constants/usStates'
 import { ACTIVE_LOBS, LOB_LABELS, type PolicyLineOfBusiness } from '@/types/quote.types'
@@ -17,6 +18,7 @@ import type { DocumentTag, PolicyFormFieldMappingUpsert, PolicyFormTemplate, Pol
 import type { ProposalDocumentConfiguration, ProposalDocumentConfigurationUpsert, ProposalDocumentRole } from '@/types/proposalDocument.types'
 
 const FORM_TYPES: PolicyFormType[] = ['Mandatory', 'Conditional', 'AdHoc']
+type PolicyFormsTab = 'library' | 'packages' | 'proposals' | 'tags'
 const PROPOSAL_DOCUMENT_ROLE_LABELS: Record<ProposalDocumentRole, string> = {
   Proposal: 'Proposal',
   StateNotice: 'State notice',
@@ -195,6 +197,7 @@ export function PolicyFormsAdminPage() {
   const [testPolicyId, setTestPolicyId] = useState('')
   const [proposalDocumentForm, setProposalDocumentForm] = useState<ProposalDocumentConfigurationUpsert>(emptyProposalDocument())
   const [editingProposalDocumentId, setEditingProposalDocumentId] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<PolicyFormsTab>('library')
 
   const { data: templates = [], isLoading: loadingTemplates } = useQuery({
     queryKey: ['policy-form-templates'],
@@ -674,7 +677,20 @@ export function PolicyFormsAdminPage() {
         <p className="text-sm text-slate-500 mt-1">Set up Program-aware carrier forms, proposal notices, and policy packets.</p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+      <Tabs
+        label="Policy forms sections"
+        active={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'library', label: 'Form Library', count: templates.length },
+          { id: 'packages', label: 'Packages', count: packages.length },
+          { id: 'proposals', label: 'Proposal Documents', count: proposalDocuments.length },
+          { id: 'tags', label: 'Approved Tags', count: tags.length },
+        ]}
+      />
+
+      {activeTab === 'library' && (
+      <div {...tabPanelProps('library')} className="max-w-3xl">
         <section className="bg-white border rounded-lg">
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <FileText className="h-4 w-4 text-slate-400" />
@@ -791,7 +807,11 @@ export function PolicyFormsAdminPage() {
             </div>
           )}
         </section>
+      </div>
+      )}
 
+      {activeTab === 'packages' && (
+      <div {...tabPanelProps('packages')} className="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-5">
         <section className="bg-white border rounded-lg">
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <PackagePlus className="h-4 w-4 text-slate-400" />
@@ -849,7 +869,7 @@ export function PolicyFormsAdminPage() {
           </div>
         </section>
 
-        <section className="bg-white border rounded-lg xl:col-span-1">
+        <section className="bg-white border rounded-lg">
           <div className="px-4 py-3 border-b flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-800">Package Forms</h2>
             {selectedPackage && <button onClick={addPackageRow} className="inline-flex items-center gap-1 px-2 py-1 text-xs border rounded hover:bg-slate-50"><Plus className="h-3 w-3" /> Add</button>}
@@ -894,8 +914,12 @@ export function PolicyFormsAdminPage() {
             </div>
           )}
         </section>
+      </div>
+      )}
 
-        <section className="bg-white border rounded-lg xl:col-span-3">
+      {activeTab === 'proposals' && (
+      <div {...tabPanelProps('proposals')}>
+        <section className="bg-white border rounded-lg">
           <div className="px-4 py-3 border-b flex items-center gap-2">
             <FileText className="h-4 w-4 text-slate-400" />
             <h2 className="text-sm font-semibold text-slate-800">Proposal Documents</h2>
@@ -1014,8 +1038,12 @@ export function PolicyFormsAdminPage() {
             </div>
           </div>
         </section>
+      </div>
+      )}
 
-        <section className="bg-white border rounded-lg xl:col-span-3">
+      {activeTab === 'tags' && (
+      <div {...tabPanelProps('tags')}>
+        <section className="bg-white border rounded-lg">
           <div className="px-4 py-3 border-b">
             <h2 className="text-sm font-semibold text-slate-800">Approved Tags</h2>
             <p className="text-xs text-slate-500 mt-1">Use these tags in Word, HTML, proposal, email, and application templates.</p>
@@ -1040,6 +1068,7 @@ export function PolicyFormsAdminPage() {
           </div>
         </section>
       </div>
+      )}
     </div>
   )
 }

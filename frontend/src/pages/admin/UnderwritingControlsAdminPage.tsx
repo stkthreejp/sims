@@ -10,6 +10,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { PageHeader } from '@/components/common/PageHeader'
+import { Tabs, tabPanelProps } from '@/components/common/Tabs'
 import { US_STATES } from '@/constants/usStates'
 import type { Attachment } from '@/types/attachment.types'
 import { ACTIVE_LOBS, LOB_LABELS, type PolicyLineOfBusiness } from '@/types/quote.types'
@@ -91,6 +92,7 @@ const STATUS_STYLES: Record<UnderwritingControlStatus, string> = {
 const inputCls = 'sims-input'
 const textareaCls = 'sims-textarea'
 const iconBtnCls = 'sd-btn outline sm'
+type UnderwritingControlsTab = 'controls' | 'guideline' | 'activity'
 type ConditionOperator = typeof CONDITION_OPERATORS[number]
 type ConditionFieldKey = typeof CONDITION_FIELDS[number]['key']
 type ConditionField = typeof CONDITION_FIELDS[number]
@@ -143,6 +145,7 @@ export function UnderwritingControlsAdminPage() {
   const [blockingOnly, setBlockingOnly] = useState(false)
   const [controlSearch, setControlSearch] = useState('')
   const [selectedControlIds, setSelectedControlIds] = useState<string[]>([])
+  const [activeTab, setActiveTab] = useState<UnderwritingControlsTab>('controls')
   const aiJsonFileInputRef = useRef<HTMLInputElement | null>(null)
   const controlEditorRef = useRef<HTMLDivElement | null>(null)
 
@@ -218,6 +221,7 @@ export function UnderwritingControlsAdminPage() {
       toast.success(editingDocumentId ? 'Guideline document updated' : 'Guideline document created')
       resetDocumentForm()
       setSelectedDocumentId(doc.id)
+      setActiveTab('controls')
       qc.invalidateQueries({ queryKey: ['admin', 'underwriting-guidelines', 'documents'] })
       qc.invalidateQueries({ queryKey: ['admin', 'underwriting-guidelines', 'controls', doc.id] })
       qc.invalidateQueries({ queryKey: ['admin', 'underwriting-guidelines', 'audit-log', doc.id] })
@@ -256,6 +260,7 @@ export function UnderwritingControlsAdminPage() {
       setSelectedAttachmentId('')
       resetDocumentForm()
       setSelectedDocumentId(result.document.id)
+      setActiveTab('controls')
       invalidateControls(result.document.id)
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'AI guideline proposal failed')),
@@ -290,6 +295,7 @@ export function UnderwritingControlsAdminPage() {
       setAiJsonInput('')
       resetDocumentForm()
       setSelectedDocumentId(doc.id)
+      setActiveTab('controls')
       invalidateControls(doc.id)
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'AI JSON controls could not be imported')),
@@ -348,8 +354,14 @@ export function UnderwritingControlsAdminPage() {
     setSelectedAttachmentId('')
   }
 
+  function startNewDocument() {
+    resetDocumentForm()
+    setActiveTab('guideline')
+  }
+
   function editDocument(doc: UnderwritingGuidelineDocument) {
     setEditingDocumentId(doc.id)
+    setActiveTab('guideline')
     setSelectedDocumentId(doc.id)
     setSelectedAttachmentId('')
     setDocumentForm({
@@ -535,187 +547,12 @@ export function UnderwritingControlsAdminPage() {
       <section className="grid gap-5 xl:grid-cols-[360px_1fr]">
         <div className="space-y-5">
           <div className="admin-panel">
-            <div className="admin-panel-head justify-start">
-              <FileSearch className="h-4 w-4" style={{ color: 'var(--ink-3)' }} />
-              <h2 className="admin-panel-title">Guideline Scope</h2>
-              {editingDocumentId && (
-                <button type="button" onClick={resetDocumentForm} className="ml-auto text-xs font-medium text-slate-500 hover:text-slate-700">
-                  Cancel edit
-                </button>
-              )}
-            </div>
-            <div className="space-y-3 p-5">
-              <select
-                value={documentForm.programId ?? ''}
-                onChange={(e) => selectProgram(e.target.value)}
-                className={inputCls}
-              >
-                <option value="">Manual program scope</option>
-                {programs.map((program) => (
-                  <option key={program.id} value={program.id}>
-                    {program.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                value={documentForm.programName}
-                onChange={(e) => setDocumentForm((f) => ({ ...f, programName: e.target.value, programId: null }))}
-                className={inputCls}
-                placeholder="Program"
-              />
-              <select
-                value={documentForm.carrierId ?? ''}
-                onChange={(e) => {
-                  setSelectedAttachmentId('')
-                  setDocumentForm((f) => ({ ...f, carrierId: e.target.value || null }))
-                }}
-                className={inputCls}
-              >
-                <option value="">All companies</option>
-                {carriers.map((carrier) => (
-                  <option key={carrier.id} value={carrier.id}>{carrier.name}</option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-3">
-                <select
-                  value={documentForm.lineOfBusiness}
-                  onChange={(e) => setDocumentForm((f) => ({ ...f, lineOfBusiness: e.target.value as PolicyLineOfBusiness }))}
-                  className={inputCls}
-                >
-                  {ACTIVE_LOBS.map((lob) => (
-                    <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>
-                  ))}
-                </select>
-                <select
-                  value={documentForm.stateCode}
-                  onChange={(e) => setDocumentForm((f) => ({ ...f, stateCode: e.target.value }))}
-                  className={inputCls}
-                >
-                  {STATE_OPTIONS.map((state) => (
-                    <option key={state} value={state}>{state}</option>
-                  ))}
-                </select>
-              </div>
-              <input
-                value={documentForm.title}
-                onChange={(e) => setDocumentForm((f) => ({ ...f, title: e.target.value }))}
-                className={inputCls}
-                placeholder="Guideline title"
-              />
-              <input
-                value={documentForm.sourceFileName ?? ''}
-                onChange={(e) => setDocumentForm((f) => ({ ...f, sourceFileName: e.target.value }))}
-                className={inputCls}
-                placeholder="Source file name"
-              />
-              <input
-                value={documentForm.sourceBlobName ?? ''}
-                onChange={(e) => setDocumentForm((f) => ({ ...f, sourceBlobName: e.target.value }))}
-                className={inputCls}
-                placeholder="Source blob path"
-              />
-              <textarea
-                value={documentForm.notes ?? ''}
-                onChange={(e) => setDocumentForm((f) => ({ ...f, notes: e.target.value }))}
-                className={textareaCls}
-                rows={3}
-                placeholder="Notes"
-              />
-              <button
-                type="button"
-                onClick={submitDocument}
-                disabled={createDocument.isPending || createFromAiJson.isPending || !documentForm.programName.trim() || !documentForm.title.trim()}
-                className="sd-btn primary w-full"
-              >
-                <Plus className="h-4 w-4" />
-                {editingDocumentId ? 'Save Guideline' : 'Create Guideline'}
-              </button>
-              <div className="rounded-md border border-dashed border-slate-300 bg-white p-3">
-                <input
-                  ref={aiJsonFileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={(e) => uploadAiJsonFile(e.target.files?.[0] ?? null)}
-                />
-                <textarea
-                  value={aiJsonInput}
-                  onChange={(e) => setAiJsonInput(e.target.value)}
-                  className={textareaCls}
-                  rows={5}
-                  placeholder="Paste or upload AI controls JSON"
-                />
-                <div className="mt-3 grid gap-2">
-                  <button
-                    type="button"
-                    onClick={() => aiJsonFileInputRef.current?.click()}
-                    disabled={createFromAiJson.isPending}
-                    className="sd-btn outline w-full"
-                  >
-                    <FileSearch className="h-4 w-4" />
-                    Upload JSON
-                  </button>
-                  <button
-                    type="button"
-                    onClick={submitAiJsonImport}
-                    disabled={
-                      createFromAiJson.isPending ||
-                      !documentForm.programName.trim() ||
-                      !documentForm.title.trim() ||
-                      !aiJsonInput.trim()
-                    }
-                    className="sd-btn accent w-full"
-                  >
-                    <FileSearch className="h-4 w-4" />
-                    {createFromAiJson.isPending ? 'Creating...' : 'Create From AI JSON'}
-                  </button>
-                </div>
-              </div>
-              <div className="pt-3" style={{ borderTop: '1px solid var(--line-2)' }}>
-                <div className="grid gap-3">
-                  <select
-                    value={selectedAttachmentId}
-                    onChange={(e) => setSelectedAttachmentId(e.target.value)}
-                    disabled={!documentForm.carrierId}
-                    className={inputCls}
-                  >
-                    <option value="">{documentForm.carrierId ? 'Select guideline attachment' : 'Select company first'}</option>
-                    {supportedGuidelineAttachments.map((attachment) => (
-                      <option key={attachment.id} value={attachment.id}>{attachment.fileName}</option>
-                    ))}
-                  </select>
-                  {documentForm.carrierId && guidelineAttachments.length > 0 && supportedGuidelineAttachments.length === 0 && (
-                    <div className="text-xs text-amber-700">
-                      Guideline import supports PDF and plain-text files.
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={submitAttachmentProposal}
-                    disabled={
-                      proposeFromAttachment.isPending ||
-                      !documentForm.programName.trim() ||
-                      !documentForm.title.trim() ||
-                      !selectedAttachmentId
-                    }
-                    className="sd-btn accent w-full"
-                  >
-                    {proposeFromAttachment.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSearch className="h-4 w-4" />}
-                    {proposeFromAttachment.isPending ? 'Reading guideline with AI...' : 'Propose From Attachment'}
-                  </button>
-                  {proposeFromAttachment.isPending && (
-                    <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                      This can take a minute for larger PDFs.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="admin-panel">
             <div className="admin-panel-head">
-              <h2 className="admin-panel-title">Documents</h2>
+              <h2 className="admin-panel-title">Guidelines</h2>
+              <button type="button" onClick={startNewDocument} className={iconBtnCls}>
+                <Plus className="h-3.5 w-3.5" />
+                New Guideline
+              </button>
             </div>
             <div className="divide-y">
               {documents.length === 0 ? (
@@ -724,7 +561,10 @@ export function UnderwritingControlsAdminPage() {
                 <button
                   key={doc.id}
                   type="button"
-                  onClick={() => setSelectedDocumentId(doc.id)}
+                  onClick={() => {
+                    setSelectedDocumentId(doc.id)
+                    if (activeTab === 'guideline' && !editingDocumentId) setActiveTab('controls')
+                  }}
                   className="w-full px-5 py-4 text-left"
                   style={doc.id === activeDocumentId ? { background: 'var(--accent-soft)' } : undefined}
                 >
@@ -743,7 +583,19 @@ export function UnderwritingControlsAdminPage() {
         </div>
 
         <div className="space-y-5">
-          <section className="admin-panel">
+          <Tabs
+            label="Underwriting controls sections"
+            active={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { id: 'controls', label: 'Controls', count: activeDocumentId ? controls.length : undefined },
+              { id: 'guideline', label: editingDocumentId ? 'Edit Guideline' : 'New Guideline' },
+              { id: 'activity', label: 'Activity' },
+            ]}
+          />
+
+          {activeTab === 'controls' && (
+          <section {...tabPanelProps('controls')} className="admin-panel">
             <div className="admin-panel-head flex-wrap">
               <div>
                 <h2 className="admin-panel-title">{selectedDocument?.title ?? 'Select a guideline'}</h2>
@@ -1109,8 +961,193 @@ export function UnderwritingControlsAdminPage() {
               </>
             )}
           </section>
+          )}
 
-          <section className="admin-panel">
+          {activeTab === 'guideline' && (
+          <div {...tabPanelProps('guideline')}>
+          <div className="admin-panel">
+            <div className="admin-panel-head justify-start">
+              <FileSearch className="h-4 w-4" style={{ color: 'var(--ink-3)' }} />
+              <h2 className="admin-panel-title">Guideline Scope</h2>
+              {editingDocumentId && (
+                <button type="button" onClick={resetDocumentForm} className="ml-auto text-xs font-medium text-slate-500 hover:text-slate-700">
+                  Cancel edit
+                </button>
+              )}
+            </div>
+            <div className="space-y-3 p-5">
+              <select
+                value={documentForm.programId ?? ''}
+                onChange={(e) => selectProgram(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Manual program scope</option>
+                {programs.map((program) => (
+                  <option key={program.id} value={program.id}>
+                    {program.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={documentForm.programName}
+                onChange={(e) => setDocumentForm((f) => ({ ...f, programName: e.target.value, programId: null }))}
+                className={inputCls}
+                placeholder="Program"
+              />
+              <select
+                value={documentForm.carrierId ?? ''}
+                onChange={(e) => {
+                  setSelectedAttachmentId('')
+                  setDocumentForm((f) => ({ ...f, carrierId: e.target.value || null }))
+                }}
+                className={inputCls}
+              >
+                <option value="">All companies</option>
+                {carriers.map((carrier) => (
+                  <option key={carrier.id} value={carrier.id}>{carrier.name}</option>
+                ))}
+              </select>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={documentForm.lineOfBusiness}
+                  onChange={(e) => setDocumentForm((f) => ({ ...f, lineOfBusiness: e.target.value as PolicyLineOfBusiness }))}
+                  className={inputCls}
+                >
+                  {ACTIVE_LOBS.map((lob) => (
+                    <option key={lob} value={lob}>{LOB_LABELS[lob]}</option>
+                  ))}
+                </select>
+                <select
+                  value={documentForm.stateCode}
+                  onChange={(e) => setDocumentForm((f) => ({ ...f, stateCode: e.target.value }))}
+                  className={inputCls}
+                >
+                  {STATE_OPTIONS.map((state) => (
+                    <option key={state} value={state}>{state}</option>
+                  ))}
+                </select>
+              </div>
+              <input
+                value={documentForm.title}
+                onChange={(e) => setDocumentForm((f) => ({ ...f, title: e.target.value }))}
+                className={inputCls}
+                placeholder="Guideline title"
+              />
+              <input
+                value={documentForm.sourceFileName ?? ''}
+                onChange={(e) => setDocumentForm((f) => ({ ...f, sourceFileName: e.target.value }))}
+                className={inputCls}
+                placeholder="Source file name"
+              />
+              <input
+                value={documentForm.sourceBlobName ?? ''}
+                onChange={(e) => setDocumentForm((f) => ({ ...f, sourceBlobName: e.target.value }))}
+                className={inputCls}
+                placeholder="Source blob path"
+              />
+              <textarea
+                value={documentForm.notes ?? ''}
+                onChange={(e) => setDocumentForm((f) => ({ ...f, notes: e.target.value }))}
+                className={textareaCls}
+                rows={3}
+                placeholder="Notes"
+              />
+              <button
+                type="button"
+                onClick={submitDocument}
+                disabled={createDocument.isPending || createFromAiJson.isPending || !documentForm.programName.trim() || !documentForm.title.trim()}
+                className="sd-btn primary w-full"
+              >
+                <Plus className="h-4 w-4" />
+                {editingDocumentId ? 'Save Guideline' : 'Create Guideline'}
+              </button>
+              <div className="rounded-md border border-dashed border-slate-300 bg-white p-3">
+                <input
+                  ref={aiJsonFileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => uploadAiJsonFile(e.target.files?.[0] ?? null)}
+                />
+                <textarea
+                  value={aiJsonInput}
+                  onChange={(e) => setAiJsonInput(e.target.value)}
+                  className={textareaCls}
+                  rows={5}
+                  placeholder="Paste or upload AI controls JSON"
+                />
+                <div className="mt-3 grid gap-2">
+                  <button
+                    type="button"
+                    onClick={() => aiJsonFileInputRef.current?.click()}
+                    disabled={createFromAiJson.isPending}
+                    className="sd-btn outline w-full"
+                  >
+                    <FileSearch className="h-4 w-4" />
+                    Upload JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitAiJsonImport}
+                    disabled={
+                      createFromAiJson.isPending ||
+                      !documentForm.programName.trim() ||
+                      !documentForm.title.trim() ||
+                      !aiJsonInput.trim()
+                    }
+                    className="sd-btn accent w-full"
+                  >
+                    <FileSearch className="h-4 w-4" />
+                    {createFromAiJson.isPending ? 'Creating...' : 'Create From AI JSON'}
+                  </button>
+                </div>
+              </div>
+              <div className="pt-3" style={{ borderTop: '1px solid var(--line-2)' }}>
+                <div className="grid gap-3">
+                  <select
+                    value={selectedAttachmentId}
+                    onChange={(e) => setSelectedAttachmentId(e.target.value)}
+                    disabled={!documentForm.carrierId}
+                    className={inputCls}
+                  >
+                    <option value="">{documentForm.carrierId ? 'Select guideline attachment' : 'Select company first'}</option>
+                    {supportedGuidelineAttachments.map((attachment) => (
+                      <option key={attachment.id} value={attachment.id}>{attachment.fileName}</option>
+                    ))}
+                  </select>
+                  {documentForm.carrierId && guidelineAttachments.length > 0 && supportedGuidelineAttachments.length === 0 && (
+                    <div className="text-xs text-amber-700">
+                      Guideline import supports PDF and plain-text files.
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={submitAttachmentProposal}
+                    disabled={
+                      proposeFromAttachment.isPending ||
+                      !documentForm.programName.trim() ||
+                      !documentForm.title.trim() ||
+                      !selectedAttachmentId
+                    }
+                    className="sd-btn accent w-full"
+                  >
+                    {proposeFromAttachment.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSearch className="h-4 w-4" />}
+                    {proposeFromAttachment.isPending ? 'Reading guideline with AI...' : 'Propose From Attachment'}
+                  </button>
+                  {proposeFromAttachment.isPending && (
+                    <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                      This can take a minute for larger PDFs.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+          )}
+
+          {activeTab === 'activity' && (
+          <section {...tabPanelProps('activity')} className="admin-panel">
             <div className="admin-panel-head">
               <h2 className="admin-panel-title">Recent Activity</h2>
             </div>
@@ -1137,6 +1174,7 @@ export function UnderwritingControlsAdminPage() {
               </table>
             )}
           </section>
+          )}
         </div>
       </section>
     </div>
