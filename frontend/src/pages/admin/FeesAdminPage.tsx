@@ -533,13 +533,15 @@ export function FeesAdminPage() {
               </Field>
               {missingVendorPayee && <p className="mt-1 text-xs" style={{ color: 'var(--bad-fg)' }}>Select the vendor that will receive the monthly payable.</p>}
               {newPayee ? (
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-2 space-y-2">
                   <input value={newPayee.name} onChange={e => setNewPayee({ ...newPayee, name: e.target.value })} placeholder="New payee name" className={inputCls} />
-                  <select value={newPayee.payeeType} onChange={e => setNewPayee({ ...newPayee, payeeType: e.target.value as PayeeType })} className={selectCls}>
-                    {PAYEE_TYPES.map(t => <option key={t} value={t}>{PAYEE_TYPE_LABELS[t]}</option>)}
-                  </select>
-                  <button type="button" onClick={() => createPayee()} disabled={creatingPayee || !newPayee.name.trim()} className="sd-btn primary px-3 py-1.5 text-xs disabled:opacity-50">Add</button>
-                  <button type="button" onClick={() => setNewPayee(null)} className="sd-btn outline px-3 py-1.5 text-xs">Cancel</button>
+                  <div className="flex items-center gap-2">
+                    <select value={newPayee.payeeType} onChange={e => setNewPayee({ ...newPayee, payeeType: e.target.value as PayeeType })} className={selectCls}>
+                      {PAYEE_TYPES.map(t => <option key={t} value={t}>{PAYEE_TYPE_LABELS[t]}</option>)}
+                    </select>
+                    <button type="button" onClick={() => createPayee()} disabled={creatingPayee || !newPayee.name.trim()} className="sd-btn primary px-3 py-1.5 text-xs disabled:opacity-50">Add</button>
+                    <button type="button" onClick={() => setNewPayee(null)} className="sd-btn outline px-3 py-1.5 text-xs">Cancel</button>
+                  </div>
                 </div>
               ) : (
                 <button type="button" onClick={() => setNewPayee({ name: '', payeeType: 'Other' })} className="mt-1 text-xs hover:underline" style={{ color: 'var(--accent-ink)' }}>
