@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Pencil, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,6 +43,28 @@ const HEADER_MAP: Record<string, keyof UpsertCompanyLicense> = {
   country: 'country',
 }
 
+// List sort/filter (client-side; the full list is already loaded).
+type ColumnKey = 'holderName' | 'licenseType' | 'licenseNumber' | 'licenseState' | 'expirationDate' | 'status'
+type SortDir = 'asc' | 'desc'
+type StatusFilter = '' | 'active' | 'inactive'
+type TextFilters = Record<Exclude<ColumnKey, 'status'>, string>
+
+const COLUMNS: { key: ColumnKey; label: string }[] = [
+  { key: 'holderName', label: 'Holder' },
+  { key: 'licenseType', label: 'Type' },
+  { key: 'licenseNumber', label: 'Number' },
+  { key: 'licenseState', label: 'State' },
+  { key: 'expirationDate', label: 'Expires' },
+  { key: 'status', label: 'Status' },
+]
+
+const emptyFilters: TextFilters = { holderName: '', licenseType: '', licenseNumber: '', licenseState: '', expirationDate: '' }
+
+function columnValue(l: CompanyLicense, key: ColumnKey): string {
+  if (key === 'status') return l.isActive ? 'Active' : 'Inactive'
+  return (l[key] ?? '').toString()
+}
+
 function rowsFromCsv(text: string): UpsertCompanyLicense[] {
   const grid = parseCsv(text)
   if (grid.length < 2) return []
@@ -69,6 +91,9 @@ export function CompanyLicensesAdminPage() {
   const [form, setForm] = useState<UpsertCompanyLicense>(emptyForm)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [sort, setSort] = useState<{ key: ColumnKey; dir: SortDir } | null>(null)
+  const [filters, setFilters] = useState<TextFilters>(emptyFilters)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('')
 
   const { data: licenses = [], isLoading } = useQuery({
     queryKey: ['company-licenses'],
@@ -143,6 +168,35 @@ export function CompanyLicensesAdminPage() {
     })
   }
 
+  const hasFilters = statusFilter !== '' || Object.values(filters).some((v) => v.trim() !== '')
+  const clearFilters = () => { setFilters(emptyFilters); setStatusFilter('') }
+
+  // Header click cycles: ascending -> descending -> unsorted (original order).
+  const toggleSort = (key: ColumnKey) =>
+    setSort((cur) => (cur?.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : null))
+
+  const visibleLicenses = useMemo(() => {
+    const rows = licenses.filter((l) => {
+      if (statusFilter === 'active' && !l.isActive) return false
+      if (statusFilter === 'inactive' && l.isActive) return false
+      return (Object.keys(filters) as (keyof TextFilters)[]).every((k) => {
+        const q = filters[k].trim().toLowerCase()
+        return !q || columnValue(l, k).toLowerCase().includes(q)
+      })
+    })
+    if (!sort) return rows
+    const factor = sort.dir === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+      const av = columnValue(a, sort.key)
+      const bv = columnValue(b, sort.key)
+      // Blank values (e.g. no expiration date) always sort last.
+      if (!av && !bv) return 0
+      if (!av) return 1
+      if (!bv) return -1
+      return av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' }) * factor
+    })
+  }, [licenses, filters, statusFilter, sort])
+
   if (isLoading) return <LoadingSpinner />
 
   return (
@@ -180,20 +234,80 @@ export function CompanyLicensesAdminPage() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ color: 'var(--ink-3)' }} className="text-left text-xs uppercase tracking-wide">
-                <th className="px-4 py-2">Holder</th>
-                <th className="px-4 py-2">Type</th>
-                <th className="px-4 py-2">Number</th>
-                <th className="px-4 py-2">State</th>
-                <th className="px-4 py-2">Expires</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2"></th>
+                {COLUMNS.map((c) => {
+                  const active = sort?.key === c.key
+                  return (
+                    <th
+                      key={c.key}
+                      className="px-4 py-2"
+                      aria-sort={active ? (sort?.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(c.key)}
+                        className="inline-flex items-center gap-1 uppercase tracking-wide"
+                        style={{ color: active ? 'var(--ink)' : 'inherit' }}
+                        title={`Sort by ${c.label.toLowerCase()}`}
+                      >
+                        {c.label}
+                        <span style={{ fontSize: 9, color: 'var(--ink-4)' }}>
+                          {active ? (sort?.dir === 'asc' ? '\u25B2' : '\u25BC') : '\u2195'}
+                        </span>
+                      </button>
+                    </th>
+                  )
+                })}
+                <th className="px-4 py-2 text-right">
+                  {hasFilters && (
+                    <button type="button" onClick={clearFilters} className="whitespace-nowrap text-xs normal-case tracking-normal" style={{ color: 'var(--accent)' }}>
+                      Clear filters
+                    </button>
+                  )}
+                </th>
+              </tr>
+              <tr>
+                {COLUMNS.map((c) => (
+                  <th key={c.key} className="px-4 pb-2 font-normal">
+                    {c.key === 'status' ? (
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                        className="sims-input h-7 min-w-[6.5rem] py-0 text-xs"
+                        aria-label="Filter by status"
+                      >
+                        <option value="">All</option>
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    ) : (
+                      <input
+                        value={filters[c.key]}
+                        onChange={(e) => { const v = e.target.value; setFilters((f) => ({ ...f, [c.key]: v })) }}
+                        className="sims-input h-7 py-0 text-xs"
+                        placeholder="Filter"
+                        aria-label={`Filter by ${c.label.toLowerCase()}`}
+                      />
+                    )}
+                  </th>
+                ))}
+                <th className="px-4 pb-2 text-right text-xs font-normal" style={{ color: 'var(--ink-3)' }}>
+                  {hasFilters ? `${visibleLicenses.length} of ${licenses.length}` : ''}
+                </th>
               </tr>
             </thead>
             <tbody>
               {licenses.length === 0 && (
                 <tr><td colSpan={7} className="px-4 py-6 text-center" style={{ color: 'var(--ink-3)' }}>No licenses yet.</td></tr>
               )}
-              {licenses.map((l) => (
+              {licenses.length > 0 && visibleLicenses.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center" style={{ color: 'var(--ink-3)' }}>
+                    No results match your filters.{' '}
+                    <button type="button" onClick={clearFilters} className="underline" style={{ color: 'var(--accent)' }}>Clear filters</button>
+                  </td>
+                </tr>
+              )}
+              {visibleLicenses.map((l) => (
                 <tr key={l.id} className="border-t" style={{ borderColor: 'var(--line)' }}>
                   <td className="px-4 py-2" style={{ color: 'var(--ink)' }}>{l.holderName}</td>
                   <td className="px-4 py-2" style={{ color: 'var(--ink-2)' }}>{l.licenseType}</td>
