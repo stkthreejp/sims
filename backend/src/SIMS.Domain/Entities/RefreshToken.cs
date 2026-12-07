@@ -2,7 +2,10 @@ namespace SIMS.Domain.Entities;
 
 public class RefreshToken
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
+    // Leave unset: EF assigns it on insert. A pre-filled key makes EF treat a token added
+    // through user.RefreshTokens as an existing row, so it was never saved and every
+    // /auth/refresh (i.e. every page reload) returned 401.
+    public Guid Id { get; set; }
     public Guid UserId { get; set; }
     public string Token { get; set; } = string.Empty;
     public DateTime ExpiresAt { get; set; }
