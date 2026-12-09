@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Edit2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { adminTaskTypesApi } from '@/api/admin.api'
+import { adminTaskTypesApi, adminSystemEventsApi } from '@/api/admin.api'
 import { rolesApi } from '@/api/roles.api'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
@@ -13,8 +13,14 @@ import type { TaskTypeListItem, TaskPriority } from '@/types/task.types'
 
 const PRIORITY_OPTIONS: TaskPriority[] = ['Low', 'Medium', 'High']
 
-interface FormState { name: string; description: string; defaultPriority: TaskPriority; assignedRoleTemplate: string; dueDateFormula: string; isActive: boolean }
-const EMPTY: FormState = { name: '', description: '', defaultPriority: 'Medium', assignedRoleTemplate: '', dueDateFormula: '', isActive: true }
+interface FormState { name: string; description: string; defaultPriority: TaskPriority; assignedRoleTemplate: string; dueDateFormula: string; visibleFromFormula: string; isActive: boolean }
+const EMPTY: FormState = { name: '', description: '', defaultPriority: 'Medium', assignedRoleTemplate: '', dueDateFormula: '', visibleFromFormula: '', isActive: true }
+
+// Assignees resolved from the record the event fired on (submission's UW / assistant UW).
+const RECORD_ASSIGNEES = [
+  { value: 'UnderwriterId', label: 'Underwriter on the record' },
+  { value: 'AssistantUWId', label: 'Assistant UW on the record' },
+]
 
 export function TaskTypesAdminPage() {
   const qc = useQueryClient()
@@ -31,6 +37,15 @@ export function TaskTypesAdminPage() {
     queryKey: ['roles'],
     queryFn: rolesApi.getAll,
   })
+
+  const { data: events = [] } = useQuery({
+    queryKey: ['admin', 'system-events'],
+    queryFn: adminSystemEventsApi.getAll,
+  })
+  // Union of date fields across events, for the formula help list.
+  const dateFields = Array.from(
+    new Map(events.flatMap((e) => e.fields ?? []).filter((f) => f.kind === 'date').map((f) => [f.name, f])).values(),
+  ).sort((a, b) => a.name.localeCompare(b.name))
 
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: () => editing
@@ -52,7 +67,7 @@ export function TaskTypesAdminPage() {
 
   function openEdit(t: TaskTypeListItem) {
     adminTaskTypesApi.getById(t.id).then((full) => {
-      setForm({ name: full.name, description: full.description ?? '', defaultPriority: full.defaultPriority, assignedRoleTemplate: full.assignedRoleTemplate ?? '', dueDateFormula: full.dueDateFormula ?? '', isActive: full.isActive })
+      setForm({ name: full.name, description: full.description ?? '', defaultPriority: full.defaultPriority, assignedRoleTemplate: full.assignedRoleTemplate ?? '', dueDateFormula: full.dueDateFormula ?? '', visibleFromFormula: full.visibleFromFormula ?? '', isActive: full.isActive })
       setEditing(t.id); setShowForm(true)
     })
   }
@@ -146,8 +161,13 @@ export function TaskTypesAdminPage() {
             <label className="sims-field-label">Assigned Role Template</label>
             <select value={form.assignedRoleTemplate} onChange={(e) => setForm({ ...form, assignedRoleTemplate: e.target.value })} className="sims-select">
               <option value="">(unassigned)</option>
-              {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
-              {form.assignedRoleTemplate && !roles.some((role) => role.name === form.assignedRoleTemplate) && (
+              <optgroup label="Person on the record">
+                {RECORD_ASSIGNEES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+              </optgroup>
+              <optgroup label="Role">
+                {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
+              </optgroup>
+              {form.assignedRoleTemplate && !roles.some((role) => role.name === form.assignedRoleTemplate) && !RECORD_ASSIGNEES.some((a) => a.value === form.assignedRoleTemplate) && (
                 <option value={form.assignedRoleTemplate}>{form.assignedRoleTemplate} (unknown role)</option>
               )}
             </select>
@@ -155,8 +175,22 @@ export function TaskTypesAdminPage() {
           <div className="col-span-2">
             <label className="sims-field-label">Due Date Formula</label>
             <input value={form.dueDateFormula} onChange={(e) => setForm({ ...form, dueDateFormula: e.target.value })} placeholder="e.g. EffectiveDate-30d" className="sims-input" />
-            <p className="text-xs text-slate-500 mt-1">Format: &lt;anchor&gt;±&lt;n&gt;d — e.g. <code>EffectiveDate-30d</code> (30 days before effective date) or <code>CreatedDate+7d</code>. Validated server-side.</p>
+            <p className="text-xs text-slate-500 mt-1">Format: &lt;date field&gt;±&lt;n&gt;d, or <code>bd</code> for business days — e.g. <code>EffectiveDate-30d</code> or <code>CreatedDate+3bd</code>. Blank = 7 days after the task is created.</p>
           </div>
+          <div className="col-span-2">
+            <label className="sims-field-label">Show From Formula</label>
+            <input value={form.visibleFromFormula} onChange={(e) => setForm({ ...form, visibleFromFormula: e.target.value })} placeholder="e.g. ExpirationDate-120d" className="sims-input" />
+            <p className="text-xs text-slate-500 mt-1">Optional. Same format. The task stays out of work queues and emails until this date. Blank = visible immediately.</p>
+          </div>
+          {dateFields.length > 0 && (
+            <details className="col-span-2 text-xs text-slate-600">
+              <summary className="cursor-pointer text-slate-500">Available date fields</summary>
+              <ul className="mt-2 space-y-1">
+                {dateFields.map((f) => <li key={f.name}><code>{f.name}</code>: {f.description}</li>)}
+              </ul>
+              <p className="mt-2 text-slate-500">Not every field exists on every event. Check the event's field list on the Workflow Templates page. If a field is missing, the due date falls back to 7 days and the task shows immediately.</p>
+            </details>
+          )}
           <div className="flex items-center gap-2">
             <input type="checkbox" id="active" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
             <label htmlFor="active" className="text-sm text-slate-700">Active</label>

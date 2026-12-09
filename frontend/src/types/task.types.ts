@@ -1,6 +1,6 @@
 import type { PolicyTransactionStatus, TransactionType } from './policy.types'
 
-export type TaskEntityType = 'Account' | 'Submission' | 'Policy' | 'PolicyTransaction' | 'ComplianceDocument'
+export type TaskEntityType = 'Account' | 'Submission' | 'Policy' | 'PolicyTransaction' | 'ComplianceDocument' | 'Quote'
 export type TaskInstanceStatus = 'Open' | 'InProgress' | 'Blocked' | 'Closed' | 'Cancelled'
 export type TaskPriority = 'Low' | 'Medium' | 'High'
 export type TaskAuditAction =
@@ -29,6 +29,7 @@ export interface TaskInstanceListItem {
   status: TaskInstanceStatus
   priority: TaskPriority
   dueDate: string
+  visibleFrom?: string
   isOverdue: boolean
   escalationLevel: number
   policyTransactionNumber?: string
@@ -50,10 +51,20 @@ export interface TaskInstance extends TaskInstanceListItem {
 
 // Admin types
 
+export interface SystemEventField {
+  name: string
+  kind: 'date' | 'text' | 'id' | 'number'
+  description: string
+}
+
 export interface SystemEvent {
   id: string
   eventName: string
   description?: string
+  /** Record type the event fires on; templates must use the same entity type. */
+  entityType?: TaskEntityType
+  /** Fields usable in formulas (date fields) and trigger conditions. */
+  fields: SystemEventField[]
 }
 
 export interface WorkflowStep {
@@ -105,6 +116,7 @@ export interface TaskType {
   defaultPriority: TaskPriority
   assignedRoleTemplate?: string
   dueDateFormula?: string
+  visibleFromFormula?: string
   isActive: boolean
   parentTaskTypeId?: string
   parentTaskTypeName?: string

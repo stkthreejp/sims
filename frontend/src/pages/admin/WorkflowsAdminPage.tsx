@@ -9,7 +9,7 @@ import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
 import type { WorkflowTemplate, WorkflowStep, TaskEntityType } from '@/types/task.types'
 
-const ENTITY_TYPES: TaskEntityType[] = ['Submission', 'Policy', 'PolicyTransaction', 'Account']
+const ENTITY_TYPES: TaskEntityType[] = ['Submission', 'Quote', 'PolicyTransaction', 'Policy', 'Account']
 
 export function WorkflowsAdminPage() {
   const qc = useQueryClient()
@@ -19,6 +19,7 @@ export function WorkflowsAdminPage() {
 
   const { data: templates = [], isLoading, isError, error, refetch } = useQuery({ queryKey: ['admin', 'workflows'], queryFn: adminWorkflowsApi.getAll })
   const { data: events = [] } = useQuery({ queryKey: ['admin', 'system-events'], queryFn: adminSystemEventsApi.getAll })
+  const selectedEvent = events.find((e) => e.id === createForm.triggerEventId)
 
   const { mutate: create, isPending: creating } = useMutation({
     mutationFn: () => adminWorkflowsApi.create(createForm),
@@ -60,13 +61,24 @@ export function WorkflowsAdminPage() {
               {events.length === 0 ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">No trigger events are configured — workflow automation isn't available yet.</p>
               ) : (
-                <select value={createForm.triggerEventId} onChange={(e) => setCreateForm({ ...createForm, triggerEventId: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm">
-                  <option value="">Select event…</option>
-                  {events.map((e) => <option key={e.id} value={e.id}>{e.eventName}</option>)}
-                </select>
+                <>
+                  <select
+                    value={createForm.triggerEventId}
+                    onChange={(e) => {
+                      const ev = events.find((x) => x.id === e.target.value)
+                      // The event decides the record type; templates on another type never fire.
+                      setCreateForm({ ...createForm, triggerEventId: e.target.value, entityType: ev?.entityType ?? createForm.entityType })
+                    }}
+                    className="w-full border rounded-lg px-3 py-2 text-sm"
+                  >
+                    <option value="">Select event…</option>
+                    {events.map((e) => <option key={e.id} value={e.id}>{e.eventName}</option>)}
+                  </select>
+                  {selectedEvent?.description && <p className="mt-1 text-xs text-slate-500">{selectedEvent.description}</p>}
+                </>
               )}</div>
             <div><label className="text-xs text-slate-500 block mb-1">Entity Type</label>
-              <select value={createForm.entityType} onChange={(e) => setCreateForm({ ...createForm, entityType: e.target.value as TaskEntityType })} className="w-full border rounded-lg px-3 py-2 text-sm">
+              <select value={createForm.entityType} disabled={!!selectedEvent?.entityType} onChange={(e) => setCreateForm({ ...createForm, entityType: e.target.value as TaskEntityType })} className="w-full border rounded-lg px-3 py-2 text-sm disabled:bg-slate-50">
                 {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select></div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={createForm.isActive} onChange={(e) => setCreateForm({ ...createForm, isActive: e.target.checked })} /> Active</label>
@@ -112,6 +124,7 @@ function StepEditor({ templateId }: { templateId: string }) {
   const qc = useQueryClient()
   const { data: template, isLoading } = useQuery({ queryKey: ['admin', 'workflow', templateId], queryFn: () => adminWorkflowsApi.getById(templateId) })
   const { data: taskTypes = [] } = useQuery({ queryKey: ['admin', 'task-types'], queryFn: () => adminTaskTypesApi.getAll(true) })
+  const { data: events = [] } = useQuery({ queryKey: ['admin', 'system-events'], queryFn: adminSystemEventsApi.getAll })
 
   const [steps, setSteps] = useState<Partial<WorkflowStep>[] | null>(null)
   const displaySteps = steps ?? (template?.steps ?? [])
@@ -128,6 +141,7 @@ function StepEditor({ templateId }: { templateId: string }) {
 
   if (isLoading) return <div className="flex-1 flex items-center justify-center"><LoadingSpinner /></div>
   if (!template) return null
+  const eventFields = events.find((e) => e.id === template.triggerEventId)?.fields ?? []
 
   return (
     <div className="flex-1 bg-white border rounded-lg p-5 space-y-4">
@@ -172,11 +186,23 @@ function StepEditor({ templateId }: { templateId: string }) {
                   </select></div>
                 <div className="col-span-2"><label className="text-xs text-slate-500 block mb-1">Trigger Condition</label>
                   <input value={step.triggerCondition ?? ''} onChange={(e) => updateStep(i, { triggerCondition: e.target.value || undefined })} placeholder="optional, e.g. Status=Quoted" className="w-full border rounded-lg px-3 py-2 text-sm" />
-                  <p className="mt-1 text-xs text-slate-400">Format: <code className="text-slate-500">Field=Value</code> (e.g. <code className="text-slate-500">Status=Quoted</code>). Leave blank to always run. Not yet validated server-side.</p></div>
+                  <p className="mt-1 text-xs text-slate-400">Format: <code className="text-slate-500">Field=Value</code> or <code className="text-slate-500">Field!=Value</code>; list options with <code className="text-slate-500">|</code> and combine with <code className="text-slate-500">&amp;&amp;</code> (e.g. <code className="text-slate-500">TransactionType=Endorsement|Cancellation &amp;&amp; State=GA</code>). Leave blank to always run.</p></div>
               </div>
             </div>
           ))}
         </div>
+      )}
+
+      {eventFields.length > 0 && (
+        <details className="text-xs text-slate-600">
+          <summary className="cursor-pointer text-slate-500">Fields available on {template.triggerEventName}</summary>
+          <ul className="mt-2 space-y-1">
+            {eventFields.map((f) => (
+              <li key={f.name}><code>{f.name}</code> <span className="text-slate-400">({f.kind})</span>: {f.description}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-slate-500">Date fields can be used in task type due-date and show-from formulas. Any field can be used in a step condition.</p>
+        </details>
       )}
     </div>
   )

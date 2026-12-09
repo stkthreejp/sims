@@ -30,6 +30,7 @@ const STATUS_TONE: Record<TaskInstanceStatus, { label: string; bg: string; fg: s
 function entityUrl(task: TaskInstanceListItem) {
   const base = task.entityType === 'Submission' ? '/submissions'
              : task.entityType === 'Policy'     ? '/policies'
+             : task.entityType === 'Quote'      ? '/quotes'
              : task.entityType === 'ComplianceDocument' ? '/compliance-documentation'
              : '/insureds'
   return `${base}/${task.entityId}`
