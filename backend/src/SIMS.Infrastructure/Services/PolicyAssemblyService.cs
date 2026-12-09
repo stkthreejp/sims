@@ -44,6 +44,7 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         var preparedPdfs = new List<byte[]>();
         var surplusLines = await ResolveSurplusLinesSetupAsync(policy);
         var data = BuildPolicyData(policy, forms, surplusLines);
+        await AddGeneralLiabilityDataAsync(data, policy);
         foreach (var form in forms)
         {
             var prepared = await PrepareFormPdfAsync(form, data);
@@ -111,6 +112,7 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         var forms = await LoadIncludedFormsAsync(policy.BoundQuoteId);
         var surplusLines = await ResolveSurplusLinesSetupAsync(policy);
         var data = BuildPolicyData(policy, forms, surplusLines);
+        await AddGeneralLiabilityDataAsync(data, policy);
         var testSelection = new QuotePolicyFormSelection
         {
             PolicyFormTemplateId = template.Id,
@@ -157,6 +159,9 @@ public class PolicyAssemblyService : IPolicyAssemblyService
             .Include(p => p.Submission).ThenInclude(s => s.Equipment)
             .Include(p => p.Submission).ThenInclude(s => s.AdditionalInterests)
             .Include(p => p.Submission).ThenInclude(s => s.Vehicles)
+            .Include(p => p.Submission).ThenInclude(s => s.GLCoverages)
+            .Include(p => p.Submission).ThenInclude(s => s.GLClassifications)
+            .Include(p => p.Submission).ThenInclude(s => s.RenewingPolicy)
             .Include(p => p.BoundQuote)
             .FirstOrDefaultAsync(p => p.Id == policyId);
 
@@ -416,6 +421,45 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         data.RepeatingValues["Vehicles"] = BuildVehicleRows(policy.Submission.Vehicles);
 
         return data;
+    }
+
+    private async Task AddGeneralLiabilityDataAsync(DocumentMergeData data, Policy policy)
+    {
+        var snapshot = await _db.QuoteRatingSnapshots
+            .AsNoTracking()
+            .Include(s => s.Lines)
+            .Where(s => s.QuoteId == policy.BoundQuoteId)
+            .OrderByDescending(s => s.IsBoundSnapshot)
+            .ThenByDescending(s => s.RatedAt)
+            .FirstOrDefaultAsync();
+
+        // Fee lines from the policy's first (new-business) invoice that has not been voided.
+        var invoice = await _db.Invoices
+            .AsNoTracking()
+            .Include(i => i.Lines)
+            .Where(i => i.PolicyVersion != null && i.PolicyVersion.PolicyId == policy.Id && i.Status != "Voided")
+            .OrderBy(i => i.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        string? umr = null;
+        if (policy.ProgramId is Guid programId)
+        {
+            umr = await _db.ProgramCarrierLinesOfBusiness
+                .AsNoTracking()
+                .Where(l => l.IsActive
+                    && l.LineOfBusiness == policy.LineOfBusiness
+                    && l.ProgramCarrier.ProgramConfigurationId == programId
+                    && l.ProgramCarrier.CarrierId == policy.CarrierId)
+                .Select(l => l.LondonUmr)
+                .FirstOrDefaultAsync();
+        }
+
+        GeneralLiabilityMergeData.Apply(
+            data,
+            policy.Submission,
+            snapshot,
+            invoice?.Lines.ToList() ?? [],
+            umr);
     }
 
     private async Task<SurplusLinesStateSetup?> ResolveSurplusLinesSetupAsync(Policy policy)
