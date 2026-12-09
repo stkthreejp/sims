@@ -7,9 +7,9 @@ public record ParsedFormula(string VarName, int Sign, int Amount, bool BusinessD
 
 public static class DueDateFormulaParser
 {
-    // Matches: [VarName.Nested] +/- 45d  or  [VarName] - 10bd
+    // Matches: [VarName.Nested] +/- 45d  or  [VarName] - 10bd  (brackets optional: EffectiveDate-30d)
     private static readonly Regex FormulaRegex = new(
-        @"^\[([A-Za-z0-9_.]+)\]\s*([+-])\s*(\d+)(bd|d)$",
+        @"^\[?([A-Za-z0-9_.]+)\]?\s*([+-])\s*(\d+)\s*(bd|d)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public static Result<ParsedFormula> Parse(string? formula)

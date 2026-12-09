@@ -24,6 +24,10 @@ public class SystemEventService : ISystemEventService
             Id          = e.Id,
             EventName   = e.EventName,
             Description = e.Description,
+            EntityType  = WorkflowEventCatalog.Find(e.EventName)?.EntityType,
+            Fields      = WorkflowEventCatalog.FieldsFor(e.EventName)
+                .Select(f => new SystemEventFieldDto { Name = f.Name, Kind = f.Kind, Description = f.Description })
+                .ToList(),
         });
     }
 }

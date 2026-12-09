@@ -228,7 +228,7 @@ public class QuoteService : IQuoteService
 
         await _workflowEngine.FireEventAsync(
             "quote.created",
-            TaskEntityType.Policy,
+            TaskEntityType.Quote,
             quote.Id,
             BuildQuoteContext(quote));
 
@@ -327,7 +327,7 @@ public class QuoteService : IQuoteService
             if (eventName != null)
                 await _workflowEngine.FireEventAsync(
                     eventName,
-                    TaskEntityType.Policy,
+                    TaskEntityType.Quote,
                     quote.Id,
                     BuildQuoteContext(quote));
         }
@@ -377,7 +377,7 @@ public class QuoteService : IQuoteService
         if (eventName != null && newStatus != previousStatus)
             await _workflowEngine.FireEventAsync(
                 eventName,
-                TaskEntityType.Policy,
+                TaskEntityType.Quote,
                 quote.Id,
                 BuildQuoteContext(quote));
 
@@ -587,7 +587,7 @@ public class QuoteService : IQuoteService
 
         await _workflowEngine.FireEventAsync(
             "quote.status.bound",
-            TaskEntityType.Policy,
+            TaskEntityType.Quote,
             quote.Id,
             BuildQuoteContext(quote));
 

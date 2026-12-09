@@ -47,11 +47,15 @@ public class TaskNotificationService : ITaskNotificationService
 
     public async Task SendAssignmentNotificationsAsync(CancellationToken ct = default)
     {
-        var cutoff = DateTime.UtcNow - WorkerInterval;
+        var now = DateTime.UtcNow;
+        var cutoff = now - WorkerInterval;
 
+        // A task with a future show-from date is announced when it becomes visible, not when created.
         var tasks = await _db.TaskInstances
             .Include(t => t.TaskType)
-            .Where(t => t.CreatedAt >= cutoff
+            .Where(t => (t.VisibleFrom == null
+                            ? t.CreatedAt >= cutoff
+                            : t.VisibleFrom >= cutoff && t.VisibleFrom <= now)
                      && t.AssignedUserId.HasValue
                      && !t.AuditEntries.Any(a => a.Action == TaskAuditAction.Assigned))
             .ToListAsync(ct);
@@ -63,7 +67,6 @@ public class TaskNotificationService : ITaskNotificationService
                                .ToDictionaryAsync(u => u.Id, u => u, ct);
 
         var auditEntries = new List<TaskAuditEntry>();
-        var now = DateTime.UtcNow;
 
         foreach (var task in tasks)
         {
@@ -111,6 +114,7 @@ public class TaskNotificationService : ITaskNotificationService
                      && t.AssignedUserId.HasValue
                      && t.DueDate >= windowLo
                      && t.DueDate <= windowHi
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now)
                      && !t.AuditEntries.Any(a => a.Action == TaskAuditAction.ReminderSent))
             .ToListAsync(ct);
 
@@ -227,7 +231,8 @@ public class TaskNotificationService : ITaskNotificationService
             .Include(t => t.TaskType)
             .Include(t => t.AuditEntries)
             .Where(t => (t.Status == TaskInstanceStatus.Open || t.Status == TaskInstanceStatus.InProgress)
-                     && t.AssignedUserId.HasValue)
+                     && t.AssignedUserId.HasValue
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now))
             .ToListAsync(ct);
 
         if (allOpen.Count == 0) return;

@@ -42,9 +42,15 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         if (string.IsNullOrWhiteSpace(dto.Name))
             return Result<WorkflowTemplateDto>.Failure("VALIDATION", "Name is required.");
 
-        var eventExists = await Db.Set<SystemEvent>().AnyAsync(e => e.Id == dto.TriggerEventId);
-        if (!eventExists)
+        var triggerEvent = await Db.Set<SystemEvent>().FirstOrDefaultAsync(e => e.Id == dto.TriggerEventId);
+        if (triggerEvent == null)
             return Result<WorkflowTemplateDto>.Failure("NOT_FOUND", "Trigger event not found.");
+
+        // The engine only matches templates whose entity type equals the record the event fires on.
+        var firesOn = WorkflowEventCatalog.Find(triggerEvent.EventName)?.EntityType;
+        if (firesOn.HasValue && firesOn.Value != dto.EntityType)
+            return Result<WorkflowTemplateDto>.Failure("VALIDATION",
+                $"'{triggerEvent.EventName}' fires on {firesOn.Value} records — set the entity type to {firesOn.Value}.");
 
         var template = new WorkflowTemplate
         {
@@ -69,9 +75,15 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         if (string.IsNullOrWhiteSpace(dto.Name))
             return Result<WorkflowTemplateDto>.Failure("VALIDATION", "Name is required.");
 
-        var eventExists = await Db.Set<SystemEvent>().AnyAsync(e => e.Id == dto.TriggerEventId);
-        if (!eventExists)
+        var triggerEvent = await Db.Set<SystemEvent>().FirstOrDefaultAsync(e => e.Id == dto.TriggerEventId);
+        if (triggerEvent == null)
             return Result<WorkflowTemplateDto>.Failure("NOT_FOUND", "Trigger event not found.");
+
+        // The engine only matches templates whose entity type equals the record the event fires on.
+        var firesOn = WorkflowEventCatalog.Find(triggerEvent.EventName)?.EntityType;
+        if (firesOn.HasValue && firesOn.Value != dto.EntityType)
+            return Result<WorkflowTemplateDto>.Failure("VALIDATION",
+                $"'{triggerEvent.EventName}' fires on {firesOn.Value} records — set the entity type to {firesOn.Value}.");
 
         template.Name           = dto.Name.Trim();
         template.Description    = dto.Description?.Trim();
@@ -107,6 +119,15 @@ public class WorkflowTemplateService : IWorkflowTemplateService
             .FirstOrDefaultAsync(t => t.Id == id);
 
         if (template == null) return Result<WorkflowTemplateDto>.Failure("NOT_FOUND", "Workflow template not found.");
+
+        // Trigger conditions must be well-formed (the engine skips a step whose condition is malformed)
+        foreach (var step in steps.Where(s => !string.IsNullOrWhiteSpace(s.TriggerCondition)))
+        {
+            WorkflowEngineService.EvaluateCondition(step.TriggerCondition, new Dictionary<string, object>(), out var conditionError);
+            if (conditionError != null)
+                return Result<WorkflowTemplateDto>.Failure("VALIDATION",
+                    $"Step {step.StepOrder} condition: {conditionError}. Use Field=Value, Field!=Value, Field=A|B, joined with &&.");
+        }
 
         // Validate all referenced task types exist
         var taskTypeIds = steps.Select(s => s.TaskTypeId).Distinct().ToList();

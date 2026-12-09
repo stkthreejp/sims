@@ -41,6 +41,7 @@ public class TaskInstanceService : ITaskInstanceService
             .Include(t => t.WorkflowStep)
             .Where(t => t.AssignedUserId.HasValue
                      && assigneeIds.Contains(t.AssignedUserId.Value)
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now)
                      && (t.Status == TaskInstanceStatus.Open
                          || t.Status == TaskInstanceStatus.InProgress
                          || t.Status == TaskInstanceStatus.Blocked))
@@ -295,6 +296,7 @@ public class TaskInstanceService : ITaskInstanceService
             Status          = t.Status,
             Priority        = t.Priority,
             DueDate         = t.DueDate,
+            VisibleFrom     = t.VisibleFrom,
             IsOverdue       = t.Status != TaskInstanceStatus.Closed && t.Status != TaskInstanceStatus.Cancelled && t.DueDate < now,
             EscalationLevel = t.EscalationLevel,
             CreatedAt       = t.CreatedAt,
@@ -364,6 +366,7 @@ public class TaskInstanceService : ITaskInstanceService
             Status                 = t.Status,
             Priority               = t.Priority,
             DueDate                = t.DueDate,
+            VisibleFrom            = t.VisibleFrom,
             IsOverdue              = t.Status != TaskInstanceStatus.Closed && t.Status != TaskInstanceStatus.Cancelled && t.DueDate < now,
             EscalationLevel        = t.EscalationLevel,
             CompletedAt            = t.CompletedAt,

@@ -6,5 +6,6 @@ public enum TaskEntityType
     Submission = 2,
     Policy = 3,
     ComplianceDocument = 4,
-    PolicyTransaction = 5
+    PolicyTransaction = 5,
+    Quote = 6
 }

@@ -226,6 +226,8 @@ public class InvoicingService : IInvoicingService
         if (dbTransaction != null)
             await dbTransaction.CommitAsync(ct);
 
+        await WorkflowBillingEvents.InvoiceCreatedAsync(_sp, invoice);
+
         return Result<InvoiceDetailDto>.Success(await LoadDetailAsync(invoice.Id, ct));
     }
 
