@@ -100,6 +100,79 @@ public class TaskNotificationService : ITaskNotificationService
         }
     }
 
+    // ── Reassignment ──────────────────────────────────────────────────────────
+
+    public async Task SendReassignmentNotificationsAsync(CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        var lookback = now.AddDays(-1);
+
+        var candidates = await _db.TaskInstances
+            .Include(t => t.TaskType)
+            .Include(t => t.AuditEntries)
+            .Where(t => (t.Status == TaskInstanceStatus.Open || t.Status == TaskInstanceStatus.InProgress || t.Status == TaskInstanceStatus.Blocked)
+                     && t.AssignedUserId.HasValue
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now)
+                     && t.AuditEntries.Any(a => a.Action == TaskAuditAction.Reassigned && a.Timestamp >= lookback))
+            .ToListAsync(ct);
+
+        // Email only when the latest reassignment (to the current assignee, by someone else)
+        // is newer than the last assignment email.
+        var tasks = candidates.Where(t =>
+        {
+            var lastReassign = t.AuditEntries
+                .Where(a => a.Action == TaskAuditAction.Reassigned)
+                .OrderByDescending(a => a.Timestamp)
+                .First();
+            var lastEmail = t.AuditEntries
+                .Where(a => a.Action == TaskAuditAction.Assigned)
+                .Select(a => (DateTime?)a.Timestamp)
+                .Max();
+            return lastReassign.NewValue == t.AssignedUserId!.Value.ToString()
+                && lastReassign.UserId != t.AssignedUserId
+                && (lastEmail == null || lastEmail < lastReassign.Timestamp);
+        }).ToList();
+
+        if (tasks.Count == 0) return;
+
+        var userIds = tasks.Select(t => t.AssignedUserId!.Value).Distinct().ToList();
+        var users   = await _db.Users.Where(u => userIds.Contains(u.Id))
+                               .ToDictionaryAsync(u => u.Id, u => u, ct);
+
+        var auditEntries = new List<TaskAuditEntry>();
+
+        foreach (var task in tasks)
+        {
+            if (!users.TryGetValue(task.AssignedUserId!.Value, out var user) || string.IsNullOrEmpty(user.Email))
+                continue;
+
+            var deepLink = BuildDeepLink(task);
+            var subject  = $"[SIMS] Task reassigned to you: {task.TaskType.Name}";
+            var body     = $"""
+                <p>Hi {user.FirstName},</p>
+                <p>A task has been reassigned to you: <strong>{task.TaskType.Name}</strong></p>
+                <p><strong>Due:</strong> {task.DueDate:MMM d, yyyy}</p>
+                {(string.IsNullOrEmpty(deepLink) ? "" : $"<p><a href=\"{deepLink}\">View task →</a></p>")}
+                """;
+
+            await TrySendEmailAsync(user.Email, user.FullName, subject, body, ct);
+
+            auditEntries.Add(new TaskAuditEntry
+            {
+                TaskInstanceId = task.Id,
+                Action         = TaskAuditAction.Assigned,
+                Notes          = $"Reassignment email sent to {user.Email}",
+                Timestamp      = now,
+            });
+        }
+
+        if (auditEntries.Count > 0)
+        {
+            _db.TaskAuditEntries.AddRange(auditEntries);
+            await _db.SaveChangesAsync(ct);
+        }
+    }
+
     // ── 24-hour reminder ──────────────────────────────────────────────────────
 
     public async Task SendReminderNotificationsAsync(CancellationToken ct = default)

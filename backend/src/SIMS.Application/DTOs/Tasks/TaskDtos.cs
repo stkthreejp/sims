@@ -95,3 +95,26 @@ public class ReassignTaskDto
 {
     public Guid NewUserId { get; set; }
 }
+
+// ── Out-of-office delegation ──────────────────────────────────────────────
+
+public class UserDelegationDto
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string? UserName { get; set; }
+    public Guid DelegateToUserId { get; set; }
+    public string? DelegateToUserName { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    public bool IsCurrent { get; set; }
+}
+
+public class UserDelegationCreateDto
+{
+    /// <summary>Whose tasks to forward. Blank = the current user (others require admin.users.manage).</summary>
+    public Guid? UserId { get; set; }
+    public Guid DelegateToUserId { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+}
