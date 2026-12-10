@@ -406,15 +406,9 @@ public class PolicyAssemblyService : IPolicyAssemblyService
             } as IReadOnlyDictionary<string, object?>)
             .ToList();
 
-        data.RepeatingValues["NamedInsureds"] = policy.Submission.AdditionalInterests
-            .Where(i => i.NamedInsured && !i.IsDeleted)
-            .OrderBy(i => i.Name)
-            .Select(i => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Name"] = i.Name,
-                ["Address"] = FormatAddress(i.AddressLine1, i.AddressLine2, i.City, i.State, i.ZipCode),
-            } as IReadOnlyDictionary<string, object?>)
-            .ToList();
+        data.RepeatingValues["NamedInsureds"] = BuildInterestRows(policy, i => i.NamedInsured);
+        data.RepeatingValues["AdditionalInsureds"] = BuildInterestRows(policy, i => i.AdditionalInsured);
+        data.RepeatingValues["WaiversOfSubrogation"] = BuildInterestRows(policy, i => i.WaiverOfSubrogation);
 
         data.RepeatingValues["PolicyForms"] = forms
             .Where(f => f.IsIncluded)
@@ -499,6 +493,18 @@ public class PolicyAssemblyService : IPolicyAssemblyService
                 ["StatedValue"] = v.ApdStatedValue,
                 ["CompDeductible"] = v.ApdCompDeductible,
                 ["CollDeductible"] = v.ApdCollDeductible,
+            } as IReadOnlyDictionary<string, object?>)
+            .ToList();
+
+    // Interests of one type on this policy's line of business, for schedules on LOB-specific forms.
+    private static List<IReadOnlyDictionary<string, object?>> BuildInterestRows(Policy policy, Func<SubmissionAdditionalInterest, bool> hasType)
+        => policy.Submission.AdditionalInterests
+            .Where(i => !i.IsDeleted && i.LineOfBusiness == policy.LineOfBusiness && hasType(i))
+            .OrderBy(i => i.Name)
+            .Select(i => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Name"] = i.Name,
+                ["Address"] = FormatAddress(i.AddressLine1, i.AddressLine2, i.City, i.State, i.ZipCode),
             } as IReadOnlyDictionary<string, object?>)
             .ToList();
 

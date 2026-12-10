@@ -42,6 +42,13 @@ export interface PolicyFormTemplate {
   documentTemplateName: string | null
   fieldMappings: PolicyFormFieldMapping[]
   updatedAt: string
+  usedIn?: PolicyFormUsage[]
+}
+
+export interface PolicyFormUsage {
+  packageId: string
+  programName: string | null
+  label: string
 }
 
 export interface PolicyFormTemplateUpsert {

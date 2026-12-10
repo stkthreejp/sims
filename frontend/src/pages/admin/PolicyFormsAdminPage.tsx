@@ -207,6 +207,16 @@ export function PolicyFormsAdminPage() {
     queryKey: ['policy-form-templates'],
     queryFn: () => policyFormsApi.getTemplates(true),
   })
+  const [programFilter, setProgramFilter] = useState('')
+  const usageProgramOptions = useMemo(
+    () => Array.from(new Set(templates.flatMap((t) => (t.usedIn ?? []).map((u) => u.programName ?? '')).filter(Boolean))).sort(),
+    [templates],
+  )
+  const libraryTemplates = useMemo(() => {
+    if (!programFilter) return templates
+    if (programFilter === '__unused') return templates.filter((t) => (t.usedIn ?? []).length === 0)
+    return templates.filter((t) => (t.usedIn ?? []).some((u) => u.programName === programFilter))
+  }, [templates, programFilter])
 
   const { data: packages = [], isLoading: loadingPackages } = useQuery({
     queryKey: ['policy-form-packages'],
@@ -748,9 +758,19 @@ export function PolicyFormsAdminPage() {
                 )}
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Used in program</label>
+              <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm">
+                <option value="">All forms</option>
+                {usageProgramOptions.map((program) => (
+                  <option key={program} value={program}>{program}</option>
+                ))}
+                <option value="__unused">Not in any package</option>
+              </select>
+            </div>
           </div>
           <div className="divide-y max-h-[520px] overflow-auto">
-            {templates.map((template) => (
+            {libraryTemplates.map((template) => (
               <TemplateRow
                 key={template.id}
                 template={template}
@@ -1254,6 +1274,9 @@ function TemplateRow({
       {template.fileName && (
         <p className="text-xs text-slate-500 mt-1 truncate">{template.fileName}</p>
       )}
+      <p className="text-xs text-slate-500 mt-1">
+        Used in: {(template.usedIn ?? []).length === 0 ? <span className="text-slate-400">No packages</span> : (template.usedIn ?? []).map((u) => u.label).join(', ')}
+      </p>
       <div className="flex flex-wrap items-center gap-2 mt-2">
         <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 px-2 py-1 border rounded text-xs text-slate-600 hover:bg-slate-50">
           <Pencil className="h-3 w-3" />

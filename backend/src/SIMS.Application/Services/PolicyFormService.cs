@@ -53,7 +53,56 @@ public class PolicyFormService : IPolicyFormService
             .ThenBy(f => f.EditionDate)
             .ToListAsync();
 
-        return forms.Select(MapTemplate).ToList();
+        var usage = await LoadFormUsageAsync();
+        return forms.Select(f =>
+        {
+            var dto = MapTemplate(f);
+            dto.UsedIn = usage.TryGetValue(f.Id, out var rows) ? rows : [];
+            return dto;
+        }).ToList();
+    }
+
+    // Which active packages each form sits in, so admins can see and filter forms by program
+    // without putting program names in form or template names.
+    private async Task<Dictionary<Guid, List<PolicyFormUsageDto>>> LoadFormUsageAsync()
+    {
+        var rows = await Db.Set<PolicyPackageForm>()
+            .Where(pf => pf.PolicyPackageConfiguration.IsActive)
+            .Select(pf => new
+            {
+                pf.PolicyFormTemplateId,
+                PackageId = pf.PolicyPackageConfigurationId,
+                ProgramName = pf.PolicyPackageConfiguration.ProgramConfiguration != null
+                    ? pf.PolicyPackageConfiguration.ProgramConfiguration.Name
+                    : null,
+                CarrierName = pf.PolicyPackageConfiguration.Carrier.Name,
+                pf.PolicyPackageConfiguration.LineOfBusiness,
+                pf.PolicyPackageConfiguration.State,
+            })
+            .ToListAsync();
+
+        return rows
+            .GroupBy(r => r.PolicyFormTemplateId)
+            .ToDictionary(
+                g => g.Key,
+                g => g
+                    .GroupBy(r => r.PackageId)
+                    .Select(p => p.First())
+                    .Select(r => new PolicyFormUsageDto
+                    {
+                        PackageId = r.PackageId,
+                        ProgramName = r.ProgramName,
+                        Label = string.Join(" - ", new[]
+                        {
+                            r.ProgramName ?? r.CarrierName,
+                            r.LineOfBusiness == PolicyLineOfBusiness.GeneralLiability ? "GL"
+                                : r.LineOfBusiness == PolicyLineOfBusiness.InlandMarine ? "IM"
+                                : r.LineOfBusiness.ToString(),
+                            string.IsNullOrWhiteSpace(r.State) ? "All states" : r.State,
+                        }),
+                    })
+                    .OrderBy(u => u.Label, StringComparer.OrdinalIgnoreCase)
+                    .ToList());
     }
 
     public async Task<Result<PolicyFormTemplateDto>> GetTemplateAsync(Guid id)
@@ -583,6 +632,10 @@ public class PolicyFormService : IPolicyFormService
         Tag("LoanNumber", "Loan or contract number", "Additional Interests", repeatBlock: "AdditionalInterests"),
         Tag("Name", "Named insured", "Named Insureds", repeatBlock: "NamedInsureds"),
         Tag("Address", "Address", "Named Insureds", repeatBlock: "NamedInsureds"),
+        Tag("Name", "Additional insured", "Additional Insureds", repeatBlock: "AdditionalInsureds"),
+        Tag("Address", "Address", "Additional Insureds", repeatBlock: "AdditionalInsureds"),
+        Tag("Name", "Waiver of subrogation party", "Waivers of Subrogation", repeatBlock: "WaiversOfSubrogation"),
+        Tag("Address", "Address", "Waivers of Subrogation", repeatBlock: "WaiversOfSubrogation"),
 
         Tag("UnitNumber", "Unit number", "Vehicles", "Number", "number", "Vehicles"),
         Tag("Year", "Year", "Vehicles", "Number", "number", "Vehicles"),
