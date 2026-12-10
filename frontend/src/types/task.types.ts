@@ -129,3 +129,14 @@ export interface TaskTypeListItem {
   isActive: boolean
   childCount: number
 }
+
+export interface UserDelegation {
+  id: string
+  userId: string
+  userName?: string
+  delegateToUserId: string
+  delegateToUserName?: string
+  startDate: string
+  endDate: string
+  isCurrent: boolean
+}

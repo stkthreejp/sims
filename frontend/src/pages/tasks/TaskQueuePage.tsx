@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckSquare, Clock, ExternalLink, Search } from 'lucide-react'
+import { AlertTriangle, CheckSquare, Clock, ExternalLink, Plane, Search } from 'lucide-react'
 import { tasksApi } from '@/api/tasks.api'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
 import { TaskDetailDrawer } from './TaskDetailDrawer'
+import { OutOfOfficeDrawer } from './OutOfOfficeDrawer'
 import type { TaskInstanceListItem, TaskInstanceStatus, TaskPriority } from '@/types/task.types'
 
 // my-queue only returns Open/InProgress/Blocked, so those are the only filterable statuses.
@@ -72,10 +73,17 @@ export function TaskQueuePage() {
   const [filterStatus, setFilterStatus] = useState<TaskInstanceStatus | ''>('')
   const [filterPriority, setFilterPriority] = useState<TaskPriority | ''>('')
   const [search, setSearch] = useState('')
+  const view: 'mine' | 'unassigned' = searchParams.get('view') === 'unassigned' ? 'unassigned' : 'mine'
+  const setView = (v: 'mine' | 'unassigned') => {
+    const next = new URLSearchParams(searchParams)
+    if (v === 'unassigned') next.set('view', 'unassigned'); else next.delete('view')
+    setSearchParams(next, { replace: true })
+  }
+  const [oooOpen, setOooOpen] = useState(false)
 
   const { data: tasks = [], isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['tasks', 'my-queue'],
-    queryFn: tasksApi.getMyQueue,
+    queryKey: ['tasks', view === 'mine' ? 'my-queue' : 'unassigned'],
+    queryFn: view === 'mine' ? tasksApi.getMyQueue : tasksApi.getUnassigned,
   })
 
   const counts = useMemo(() => ({
@@ -103,7 +111,14 @@ export function TaskQueuePage() {
     <div className="subs-wrap">
       <div className="subs-page-head">
         <PageHeader title="Tasks" />
-        <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{counts.open} open tasks in your queue</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>
+            {view === 'mine' ? `${counts.open} open tasks in your queue` : `${counts.open} open tasks with nobody assigned`}
+          </span>
+          <button onClick={() => setOooOpen(true)} className="sd-btn outline sm inline-flex items-center gap-1.5">
+            <Plane size={14} /> Out of office
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 4 }}>
@@ -113,6 +128,24 @@ export function TaskQueuePage() {
       </div>
 
       <div className="subs-toolbar">
+        <div className="inline-flex" role="tablist" aria-label="Task view">
+          <button
+            role="tab"
+            aria-selected={view === 'mine'}
+            onClick={() => setView('mine')}
+            className={`sd-btn sm ${view === 'mine' ? 'primary' : 'outline'}`}
+          >
+            My tasks
+          </button>
+          <button
+            role="tab"
+            aria-selected={view === 'unassigned'}
+            onClick={() => setView('unassigned')}
+            className={`sd-btn sm ${view === 'unassigned' ? 'primary' : 'outline'}`}
+          >
+            Unassigned
+          </button>
+        </div>
         <label className="subs-search">
           <Search className="h-3.5 w-3.5 shrink-0" />
           <input
@@ -151,7 +184,7 @@ export function TaskQueuePage() {
         {filtered.length === 0 ? (
           <div className="p-10 text-center text-sm" style={{ color: 'var(--ink-3)' }}>
             <CheckSquare className="mx-auto mb-2 h-8 w-8" style={{ color: 'var(--ink-4)' }} />
-            {hasFilters ? 'No tasks match your filters.' : 'No tasks in your queue.'}
+            {hasFilters ? 'No tasks match your filters.' : view === 'mine' ? 'No tasks in your queue.' : 'No unassigned tasks.'}
           </div>
         ) : (
           <table className="sd-table">
@@ -220,9 +253,11 @@ export function TaskQueuePage() {
         <TaskDetailDrawer
           taskId={selectedId}
           onClose={closeTask}
-          onUpdated={() => qc.invalidateQueries({ queryKey: ['tasks', 'my-queue'] })}
+          onUpdated={() => qc.invalidateQueries({ queryKey: ['tasks'] })}
         />
       )}
+
+      <OutOfOfficeDrawer open={oooOpen} onClose={() => setOooOpen(false)} />
     </div>
   )
 }
