@@ -19,6 +19,15 @@ public class PolicyFormTemplateDto
     public string? DocumentTemplateName { get; set; }
     public List<PolicyFormFieldMappingDto> FieldMappings { get; set; } = [];
     public DateTime UpdatedAt { get; set; }
+    /// <summary>Active packages this form belongs to, e.g. "LONGLEAF - GL - GA". Derived, read-only.</summary>
+    public List<PolicyFormUsageDto> UsedIn { get; set; } = [];
+}
+
+public class PolicyFormUsageDto
+{
+    public Guid PackageId { get; set; }
+    public string? ProgramName { get; set; }
+    public string Label { get; set; } = string.Empty;
 }
 
 public class PolicyFormTemplateUpsertDto
