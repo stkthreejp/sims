@@ -406,6 +406,16 @@ public class PolicyAssemblyService : IPolicyAssemblyService
             } as IReadOnlyDictionary<string, object?>)
             .ToList();
 
+        data.RepeatingValues["NamedInsureds"] = policy.Submission.AdditionalInterests
+            .Where(i => i.NamedInsured && !i.IsDeleted)
+            .OrderBy(i => i.Name)
+            .Select(i => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Name"] = i.Name,
+                ["Address"] = FormatAddress(i.AddressLine1, i.AddressLine2, i.City, i.State, i.ZipCode),
+            } as IReadOnlyDictionary<string, object?>)
+            .ToList();
+
         data.RepeatingValues["PolicyForms"] = forms
             .Where(f => f.IsIncluded)
             .OrderBy(f => f.SequenceOrder)
@@ -499,6 +509,7 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         if (interest.LossPayee) types.Add("Loss Payee");
         if (interest.WaiverOfSubrogation) types.Add("Waiver of Subrogation");
         if (interest.PrimaryNonContributory) types.Add("Primary Non-Contributory");
+        if (interest.NamedInsured) types.Add("Named Insured");
         return string.Join(", ", types);
     }
 

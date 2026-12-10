@@ -581,6 +581,8 @@ public class PolicyFormService : IPolicyFormService
         Tag("Address", "Address", "Additional Interests", repeatBlock: "AdditionalInterests"),
         Tag("Types", "Interest types", "Additional Interests", repeatBlock: "AdditionalInterests"),
         Tag("LoanNumber", "Loan or contract number", "Additional Interests", repeatBlock: "AdditionalInterests"),
+        Tag("Name", "Named insured", "Named Insureds", repeatBlock: "NamedInsureds"),
+        Tag("Address", "Address", "Named Insureds", repeatBlock: "NamedInsureds"),
 
         Tag("UnitNumber", "Unit number", "Vehicles", "Number", "number", "Vehicles"),
         Tag("Year", "Year", "Vehicles", "Number", "number", "Vehicles"),

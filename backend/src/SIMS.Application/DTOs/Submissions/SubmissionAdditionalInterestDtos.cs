@@ -21,6 +21,7 @@ public class SubmissionAdditionalInterestDto
     public bool LossPayee { get; set; }
     public bool WaiverOfSubrogation { get; set; }
     public bool PrimaryNonContributory { get; set; }
+    public bool NamedInsured { get; set; }
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -42,6 +43,7 @@ public class SubmissionAdditionalInterestCreateDto
     public bool LossPayee { get; set; }
     public bool WaiverOfSubrogation { get; set; }
     public bool PrimaryNonContributory { get; set; }
+    public bool NamedInsured { get; set; }
     public string? Notes { get; set; }
 }
 

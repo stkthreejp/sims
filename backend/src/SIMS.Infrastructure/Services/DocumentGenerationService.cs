@@ -800,6 +800,7 @@ public class DocumentGenerationService : IDocumentGenerationService
         if (interest.LossPayee) types.Add("Loss Payee");
         if (interest.WaiverOfSubrogation) types.Add("Waiver of Subrogation");
         if (interest.PrimaryNonContributory) types.Add("Primary Non-Contributory");
+        if (interest.NamedInsured) types.Add("Named Insured");
         return string.Join(", ", types);
     }
 
