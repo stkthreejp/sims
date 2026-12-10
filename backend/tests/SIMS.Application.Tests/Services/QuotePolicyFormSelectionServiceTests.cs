@@ -141,6 +141,50 @@ public class QuotePolicyFormSelectionServiceTests
         Assert.Equal(expectSchedule, result.Value!.Any(s => s.FormNumber == "CLASS-SCHED"));
     }
 
+    [Theory]
+    [InlineData(true, "LMA5389")]
+    [InlineData(false, "LMA5390")]
+    public async Task ResetFromPackageAsync_GLIncludeTriaPicksMatchingTerrorismForm(bool includeTria, string expectedForm)
+    {
+        await using var db = CreateDb();
+        var programId = Guid.NewGuid();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Oden Specialty" };
+        var quote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, programId);
+        quote.Submission.GLCoverages = new SubmissionGLCoverages
+        {
+            Id = Guid.NewGuid(),
+            SubmissionId = quote.Submission.Id,
+            IncludeTria = includeTria,
+        };
+        var decForm = CreateTemplate("CG DS 01 10 01", "GL declarations");
+        var boughtForm = CreateTemplate("LMA5389", "TRIA purchased");
+        var notBoughtForm = CreateTemplate("LMA5390", "TRIA not purchased");
+        var package = CreatePackage(carrier, PolicyLineOfBusiness.GeneralLiability, "GA", "DALE GL GA", programId, decForm);
+        var order = 2;
+        foreach (var (form, equals) in new[] { (boughtForm, "true"), (notBoughtForm, "false") })
+        {
+            package.Forms.Add(new PolicyPackageForm
+            {
+                Id = Guid.NewGuid(),
+                PolicyPackageConfigurationId = package.Id,
+                PolicyPackageConfiguration = package,
+                PolicyFormTemplateId = form.Id,
+                PolicyFormTemplate = form,
+                SequenceOrder = order++,
+                FormType = PolicyFormType.Conditional,
+                TriggerConditionJson = "{\"path\":\"Submission.GLIncludeTria\",\"equals\":" + equals + "}",
+            });
+        }
+        db.AddRange(carrier, quote.Submission.Insured, quote.Submission, quote, decForm, boughtForm, notBoughtForm, package);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).ResetFromPackageAsync(quote.Id);
+
+        Assert.True(result.IsSuccess);
+        var terrorismForms = result.Value!.Where(s => s.FormNumber.StartsWith("LMA53")).Select(s => s.FormNumber).ToList();
+        Assert.Equal(new[] { expectedForm }, terrorismForms);
+    }
+
     private static QuotePolicyFormSelectionService CreateService(PolicyFormsTestDbContext db)
     {
         var provider = new ServiceCollection()
@@ -270,7 +314,6 @@ public class QuotePolicyFormSelectionServiceTests
             modelBuilder.Entity<Submission>().Ignore(s => s.Equipment);
             modelBuilder.Entity<Submission>().Ignore(s => s.AdditionalInterestBlankets);
             modelBuilder.Entity<Submission>().Ignore(s => s.Supplemental);
-            modelBuilder.Entity<Submission>().Ignore(s => s.GLCoverages);
             modelBuilder.Entity<Submission>().Ignore(s => s.IMCoverages);
             modelBuilder.Entity<Submission>().Ignore(s => s.RenewingPolicy);
             modelBuilder.Entity<Quote>().Ignore(q => q.CreatedBy);
