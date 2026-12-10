@@ -583,6 +583,10 @@ public class PolicyFormService : IPolicyFormService
         Tag("LoanNumber", "Loan or contract number", "Additional Interests", repeatBlock: "AdditionalInterests"),
         Tag("Name", "Named insured", "Named Insureds", repeatBlock: "NamedInsureds"),
         Tag("Address", "Address", "Named Insureds", repeatBlock: "NamedInsureds"),
+        Tag("Name", "Additional insured", "Additional Insureds", repeatBlock: "AdditionalInsureds"),
+        Tag("Address", "Address", "Additional Insureds", repeatBlock: "AdditionalInsureds"),
+        Tag("Name", "Waiver of subrogation party", "Waivers of Subrogation", repeatBlock: "WaiversOfSubrogation"),
+        Tag("Address", "Address", "Waivers of Subrogation", repeatBlock: "WaiversOfSubrogation"),
 
         Tag("UnitNumber", "Unit number", "Vehicles", "Number", "number", "Vehicles"),
         Tag("Year", "Year", "Vehicles", "Number", "number", "Vehicles"),
