@@ -57,7 +57,7 @@ public class OutboundCommunicationService : IOutboundCommunicationService
         (string Subject, string BodyHtml) merged;
         try
         {
-            merged = await BuildMergedContentAsync(dto.EntityType, dto.EntityId, dto.TemplateId, dto.Subject, dto.BodyHtml);
+            merged = await BuildMergedContentAsync(dto.EntityType, dto.EntityId, dto.PolicyTransactionId, dto.TemplateId, dto.Subject, dto.BodyHtml);
         }
         catch (InvalidOperationException ex)
         {
@@ -120,7 +120,7 @@ public class OutboundCommunicationService : IOutboundCommunicationService
         (string Subject, string BodyHtml) merged;
         try
         {
-            merged = await BuildMergedContentAsync(communication.EntityType, communication.EntityId, communication.TemplateId, dto.Subject, dto.BodyHtml);
+            merged = await BuildMergedContentAsync(communication.EntityType, communication.EntityId, dto.PolicyTransactionId, communication.TemplateId, dto.Subject, dto.BodyHtml);
         }
         catch (InvalidOperationException ex)
         {
@@ -220,6 +220,7 @@ public class OutboundCommunicationService : IOutboundCommunicationService
     private async Task<(string Subject, string BodyHtml)> BuildMergedContentAsync(
         OutboundCommunicationEntityType entityType,
         Guid entityId,
+        Guid? policyTransactionId,
         Guid? templateId,
         string subject,
         string bodyHtml)
@@ -243,6 +244,8 @@ public class OutboundCommunicationService : IOutboundCommunicationService
         }
 
         var data = await BuildMergeDataAsync(entityType, entityId);
+        if (policyTransactionId.HasValue)
+            await AddPolicyTransactionDataAsync(data, policyTransactionId.Value);
         return (_merge.MergeHtml(subjectTemplate, data), _merge.MergeHtml(bodyTemplate, data));
     }
 
@@ -358,6 +361,23 @@ public class OutboundCommunicationService : IOutboundCommunicationService
         AddCarrierValues(d, policy.Carrier);
         AddSubmissionValues(data, policy.Submission, policy.LineOfBusiness);
         await AddPolicyFormRowsAsync(data, policy.BoundQuoteId);
+    }
+
+    private async Task AddPolicyTransactionDataAsync(DocumentMergeData data, Guid policyTransactionId)
+    {
+        var transaction = await _db.Set<PolicyTransaction>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == policyTransactionId);
+        if (transaction == null)
+            return;
+
+        var d = data.Values;
+        d["TransactionNumber"] = transaction.TransactionNumber;
+        d["TransactionType"] = transaction.TransactionType.ToString();
+        d["TransactionStatus"] = transaction.Status.ToString();
+        d["TransactionEffectiveDate"] = transaction.EffectiveDate;
+
+        await InvoiceMergeData.AddAsync(_db, data, policyTransactionId);
     }
 
     private async Task AddSubmissionDataAsync(DocumentMergeData data, Guid submissionId)

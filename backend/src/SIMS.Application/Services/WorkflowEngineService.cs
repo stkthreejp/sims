@@ -83,6 +83,7 @@ public class WorkflowEngineService : IWorkflowEngineService
                      && t.IsActive)
             .Include(t => t.Steps)
                 .ThenInclude(s => s.TaskType)
+            .Include(t => t.EmailActions)
             .ToListAsync();
 
         if (templates.Count == 0)
@@ -103,7 +104,138 @@ public class WorkflowEngineService : IWorkflowEngineService
 
         await CreateInstancesAsync(rootSteps, entityType, entityId, fullContext, now,
             $"Created by WorkflowEngine for event '{eventName}'");
+
+        var emailActions = templates
+            .SelectMany(t => t.EmailActions.Where(a => a.IsActive && !a.IsDeleted))
+            .OrderBy(a => a.StepOrder)
+            .ToList();
+        if (emailActions.Count > 0)
+            await QueueEmailsAsync(eventName, emailActions, entityType, entityId, fullContext, now);
     }
+
+    // ── Email actions ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Queues one <see cref="AutomatedEmail"/> per matching email action. Nothing is built or sent
+    /// here: the background job does that once the email is due, after the business action that
+    /// fired the event has been saved. A failure here never affects the tasks already created.
+    /// </summary>
+    private async Task QueueEmailsAsync(
+        string eventName,
+        IReadOnlyList<WorkflowEmailAction> actions,
+        TaskEntityType entityType,
+        Guid entityId,
+        Dictionary<string, object> context,
+        DateTime now)
+    {
+        try
+        {
+            var dateContext = BuildDateContext(context);
+            var actionIds = actions.Select(a => a.Id).ToList();
+            var existing = await Db.Set<AutomatedEmail>()
+                .Where(e => e.EntityId == entityId
+                         && actionIds.Contains(e.WorkflowEmailActionId)
+                         && e.Status != AutomatedEmailStatus.Cancelled)
+                .Select(e => new { e.WorkflowEmailActionId, e.DueAt })
+                .ToListAsync();
+
+            var queued = new List<AutomatedEmail>();
+            foreach (var action in actions)
+            {
+                if (!EvaluateCondition(action.TriggerCondition, context, out var conditionError))
+                {
+                    if (conditionError != null)
+                        _logger.LogWarning(
+                            "WorkflowEngine: email action {ActionId} condition '{Condition}' is invalid ({Error}) — skipped.",
+                            action.Id, action.TriggerCondition, conditionError);
+                    continue;
+                }
+
+                var email = new AutomatedEmail
+                {
+                    WorkflowEmailActionId = action.Id,
+                    EventName = eventName,
+                    EntityType = entityType,
+                    EntityId = entityId,
+                    PolicyId = ContextGuid(context, "PolicyId"),
+                    PolicyTransactionId = entityType == TaskEntityType.PolicyTransaction ? entityId : ContextGuid(context, "PolicyTransactionId"),
+                    QuoteId = entityType == TaskEntityType.Quote ? entityId : ContextGuid(context, "QuoteId"),
+                    SubmissionId = entityType == TaskEntityType.Submission ? entityId : ContextGuid(context, "SubmissionId"),
+                    DueAt = now,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+
+                if (!string.IsNullOrWhiteSpace(action.SendDateFormula))
+                {
+                    var result = await _formulaService.EvaluateAsync(action.SendDateFormula, dateContext);
+                    if (!result.IsSuccess)
+                    {
+                        email.Status = AutomatedEmailStatus.Failed;
+                        email.ProcessedAt = now;
+                        email.Note = $"Send date formula '{action.SendDateFormula}' could not be worked out: {result.ErrorMessage}";
+                    }
+                    else
+                    {
+                        var sendDate = result.Value.Date;
+                        email.DueAt = DateTime.SpecifyKind(sendDate, DateTimeKind.Utc).AddHours(AutomatedEmailSchedule.SendHourUtc);
+                        if (sendDate < now.Date)
+                        {
+                            email.Status = AutomatedEmailStatus.Skipped;
+                            email.ProcessedAt = now;
+                            email.Note = $"Send date {sendDate:MM/dd/yyyy} had already passed when '{eventName}' fired.";
+                        }
+                    }
+                }
+
+                if (existing.Any(e => e.WorkflowEmailActionId == action.Id && e.DueAt.Date == email.DueAt.Date)
+                    || queued.Any(e => e.WorkflowEmailActionId == action.Id && e.DueAt.Date == email.DueAt.Date))
+                {
+                    _logger.LogDebug(
+                        "WorkflowEngine: email action {ActionId} already queued for {EntityId} on {Date:d} — skipping.",
+                        action.Id, entityId, email.DueAt);
+                    continue;
+                }
+
+                queued.Add(email);
+                _logger.LogInformation(
+                    "WorkflowEngine: queued email '{Action}' for {EntityType} {EntityId}, due {DueAt:u} ({Status}).",
+                    action.Name, entityType, entityId, email.DueAt, email.Status);
+            }
+
+            if (queued.Count == 0)
+                return;
+
+            Db.Set<AutomatedEmail>().AddRange(queued);
+            await Db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "WorkflowEngine: queuing emails for event '{EventName}' on {EntityType} {EntityId} failed.",
+                eventName, entityType, entityId);
+            try
+            {
+                foreach (var entry in Db.ChangeTracker.Entries<AutomatedEmail>()
+                             .Where(e => e.State == EntityState.Added).ToList())
+                    entry.State = EntityState.Detached;
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+    }
+
+    private static Guid? ContextGuid(Dictionary<string, object> context, string key) =>
+        context.TryGetValue(key, out var value)
+            ? value switch
+            {
+                Guid g when g != Guid.Empty => g,
+                string s when Guid.TryParse(s, out var parsed) => parsed,
+                _ => null,
+            }
+            : null;
 
     public async Task FireStepCompletedAsync(
         Guid completedStepId,

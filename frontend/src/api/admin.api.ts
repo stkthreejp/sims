@@ -1,7 +1,8 @@
 import { apiClient } from './client'
 import type {
   TaskType, TaskTypeListItem,
-  WorkflowTemplate, WorkflowTemplateListItem, WorkflowStep,
+  WorkflowTemplate, WorkflowTemplateListItem, WorkflowStep, WorkflowEmailAction,
+  AutomatedEmail, AutomatedEmailStatus,
   SystemEvent, HolidayCalendar, EscalationRule,
 } from '@/types/task.types'
 
@@ -104,6 +105,25 @@ export const adminWorkflowsApi = {
 
   setSteps: (id: string, steps: Partial<WorkflowStep>[]) =>
     apiClient.put<WorkflowTemplate>(`/admin/workflow-templates/${id}/steps`, steps).then((r) => r.data),
+
+  setEmailActions: (id: string, actions: WorkflowEmailAction[]) =>
+    apiClient.put<WorkflowTemplate>(`/admin/workflow-templates/${id}/email-actions`, actions).then((r) => r.data),
+}
+
+// ── Automated emails (queue + log) ───────────────────────────────────────────
+
+export const adminAutomatedEmailsApi = {
+  getAll: (status?: AutomatedEmailStatus, policyId?: string) =>
+    apiClient.get<AutomatedEmail[]>('/admin/automated-emails', { params: { status, policyId } }).then((r) => r.data),
+
+  cancel: (id: string) =>
+    apiClient.post<AutomatedEmail>(`/admin/automated-emails/${id}/cancel`).then((r) => r.data),
+
+  retry: (id: string) =>
+    apiClient.post<AutomatedEmail>(`/admin/automated-emails/${id}/retry`).then((r) => r.data),
+
+  runDue: () =>
+    apiClient.post<{ processed: number }>('/admin/automated-emails/run-due').then((r) => r.data),
 }
 
 // ── System Events ─────────────────────────────────────────────────────────────

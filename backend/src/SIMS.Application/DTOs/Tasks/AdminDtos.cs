@@ -14,12 +14,14 @@ public class WorkflowTemplateListItemDto
     public string TriggerEventName { get; set; } = string.Empty;
     public TaskEntityType EntityType { get; set; }
     public int StepCount { get; set; }
+    public int EmailActionCount { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 
 public class WorkflowTemplateDto : WorkflowTemplateListItemDto
 {
     public List<WorkflowStepDto> Steps { get; set; } = [];
+    public List<WorkflowEmailActionDto> EmailActions { get; set; } = [];
 }
 
 public class WorkflowTemplateCreateDto
@@ -50,6 +52,57 @@ public class WorkflowStepUpsertDto
     public Guid TaskTypeId { get; set; }
     public Guid? DependsOnStepId { get; set; }
     public string? TriggerCondition { get; set; }
+}
+
+// ── Workflow email actions ───────────────────────────────────────────────────
+
+public class WorkflowEmailActionUpsertDto
+{
+    public Guid? Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int StepOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string? TriggerCondition { get; set; }
+    public Guid EmailTemplateId { get; set; }
+    public OutboundCommunicationPurpose Purpose { get; set; } = OutboundCommunicationPurpose.Other;
+    public string ToRecipients { get; set; } = "Agent";
+    public string? CcRecipients { get; set; }
+    public string? ReplyTo { get; set; }
+    public List<Guid> AttachmentTemplateIds { get; set; } = [];
+    public List<string> AttachExistingDocumentTypes { get; set; } = [];
+    public WorkflowEmailSendMode SendMode { get; set; } = WorkflowEmailSendMode.Draft;
+    public string? SendDateFormula { get; set; }
+    public bool OnlyIfPolicyActive { get; set; } = true;
+}
+
+public class WorkflowEmailActionDto : WorkflowEmailActionUpsertDto
+{
+    public string EmailTemplateName { get; set; } = string.Empty;
+}
+
+public class AutomatedEmailDto
+{
+    public Guid Id { get; set; }
+    public Guid WorkflowEmailActionId { get; set; }
+    public string ActionName { get; set; } = string.Empty;
+    public string WorkflowTemplateName { get; set; } = string.Empty;
+    public WorkflowEmailSendMode SendMode { get; set; }
+    public string EventName { get; set; } = string.Empty;
+    public TaskEntityType EntityType { get; set; }
+    public Guid EntityId { get; set; }
+    public Guid? PolicyId { get; set; }
+    public string? PolicyNumber { get; set; }
+    public Guid? PolicyTransactionId { get; set; }
+    public DateTime DueAt { get; set; }
+    public AutomatedEmailStatus Status { get; set; }
+    public int Attempts { get; set; }
+    public DateTime? ProcessedAt { get; set; }
+    public string? Note { get; set; }
+    public Guid? OutboundCommunicationId { get; set; }
+    public OutboundCommunicationStatus? CommunicationStatus { get; set; }
+    public string? Subject { get; set; }
+    public string? ToAddress { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 // ── SystemEvent ──────────────────────────────────────────────────────────────

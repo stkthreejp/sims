@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Users, KeyRound, Boxes, Handshake, ShieldCheck, Hash, FileCheck2, BadgeCheck, BookOpenCheck,
   LayoutTemplate, Sliders, FlaskConical, Receipt, FileBarChart2, ListChecks, GitMerge, Calendar,
-  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server, HandCoins,
+  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server, HandCoins, Mail,
 } from 'lucide-react'
 import type { usePermissions } from '@/hooks/usePermissions'
 
@@ -87,10 +87,11 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     id: 'workflow',
     label: 'Workflow & Tasks',
     icon: Workflow,
-    description: 'Task types, workflows, holidays and escalation.',
+    description: 'Task types, workflows, automated emails, holidays and escalation.',
     items: [
       { to: '/admin/task-types', label: 'Task Types', icon: ListChecks, description: 'Types of tasks users can be assigned.', visible: (p) => p.canViewTaskAdmin },
       { to: '/admin/workflows', label: 'Workflows', icon: GitMerge, description: 'Workflow templates.', visible: (p) => p.canViewTaskAdmin },
+      { to: '/admin/automated-emails', label: 'Automated Emails', icon: Mail, description: 'Emails sent or scheduled by workflows.', visible: (p) => p.canViewTaskAdmin },
       { to: '/admin/holiday-calendar', label: 'Holidays', icon: Calendar, description: 'Holiday calendar for due dates.', visible: (p) => p.canViewTaskAdmin },
       { to: '/admin/escalation-rules', label: 'Escalation', icon: AlertOctagon, description: 'Task escalation rules.', visible: (p) => p.canViewTaskAdmin },
     ],

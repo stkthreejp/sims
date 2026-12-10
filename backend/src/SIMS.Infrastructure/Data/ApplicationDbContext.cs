@@ -112,6 +112,8 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
     public DbSet<SystemEvent> SystemEvents => Set<SystemEvent>();
     public DbSet<WorkflowTemplate> WorkflowTemplates => Set<WorkflowTemplate>();
     public DbSet<WorkflowStep> WorkflowSteps => Set<WorkflowStep>();
+    public DbSet<WorkflowEmailAction> WorkflowEmailActions => Set<WorkflowEmailAction>();
+    public DbSet<AutomatedEmail> AutomatedEmails => Set<AutomatedEmail>();
     public DbSet<HolidayCalendar> HolidayCalendar => Set<HolidayCalendar>();
     public DbSet<UserDelegation> UserDelegations => Set<UserDelegation>();
     public DbSet<EscalationRule> EscalationRules => Set<EscalationRule>();
@@ -276,6 +278,8 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
         builder.Entity<SystemEvent>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<WorkflowTemplate>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<WorkflowStep>().HasQueryFilter(e => !e.IsDeleted);
+        builder.Entity<WorkflowEmailAction>().HasQueryFilter(e => !e.IsDeleted);
+        builder.Entity<AutomatedEmail>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<HolidayCalendar>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<UserDelegation>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<EscalationRule>().HasQueryFilter(e => !e.IsDeleted);

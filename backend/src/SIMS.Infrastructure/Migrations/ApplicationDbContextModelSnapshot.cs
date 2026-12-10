@@ -2261,6 +2261,84 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("authority_approval_requests", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.AutomatedEmail", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EntityType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid?>("OutboundCommunicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PolicyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PolicyTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("QuoteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkflowEmailActionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutboundCommunicationId");
+
+                    b.HasIndex("PolicyId");
+
+                    b.HasIndex("PolicyTransactionId");
+
+                    b.HasIndex("Status", "DueAt");
+
+                    b.HasIndex("WorkflowEmailActionId", "EntityId");
+
+                    b.ToTable("automated_emails", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10818,6 +10896,91 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("user_delegations", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.WorkflowEmailAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AttachExistingDocumentTypes")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("AttachmentTemplateIds")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("CcRecipients")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EmailTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("OnlyIfPolicyActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReplyTo")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("SendDateFormula")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SendMode")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StepOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToRecipients")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("TriggerCondition")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkflowTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmailTemplateId");
+
+                    b.HasIndex("WorkflowTemplateId", "StepOrder");
+
+                    b.ToTable("workflow_email_actions", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.WorkflowStep", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11463,6 +11626,24 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("DecisionBy");
 
                     b.Navigation("RequestedBy");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.AutomatedEmail", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.OutboundCommunication", "OutboundCommunication")
+                        .WithMany()
+                        .HasForeignKey("OutboundCommunicationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SIMS.Domain.Entities.WorkflowEmailAction", "WorkflowEmailAction")
+                        .WithMany()
+                        .HasForeignKey("WorkflowEmailActionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OutboundCommunication");
+
+                    b.Navigation("WorkflowEmailAction");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
@@ -13448,6 +13629,25 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.WorkflowEmailAction", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.DocumentTemplate", "EmailTemplate")
+                        .WithMany()
+                        .HasForeignKey("EmailTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SIMS.Domain.Entities.WorkflowTemplate", "WorkflowTemplate")
+                        .WithMany("EmailActions")
+                        .HasForeignKey("WorkflowTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EmailTemplate");
+
+                    b.Navigation("WorkflowTemplate");
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.WorkflowStep", b =>
                 {
                     b.HasOne("SIMS.Domain.Entities.WorkflowStep", "DependsOnStep")
@@ -13818,6 +14018,8 @@ namespace SIMS.Infrastructure.Migrations
 
             modelBuilder.Entity("SIMS.Domain.Entities.WorkflowTemplate", b =>
                 {
+                    b.Navigation("EmailActions");
+
                     b.Navigation("Steps");
                 });
 #pragma warning restore 612, 618

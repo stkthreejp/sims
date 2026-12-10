@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using SIMS.Application.Common;
 using SIMS.Application.Interfaces.Services;
+using SIMS.Application.Services;
 using SIMS.Domain.Entities;
 using SIMS.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -491,6 +492,8 @@ public class DocumentGenerationService : IDocumentGenerationService
         d["TransactionType"] = transaction.TransactionType.ToString();
         d["TransactionStatus"] = transaction.Status.ToString();
         d["TransactionEffectiveDate"] = transaction.EffectiveDate;
+
+        await InvoiceMergeData.AddAsync(Db, data, policyTransactionId);
 
         if (transaction.CancellationDetail is { } cancellation)
         {

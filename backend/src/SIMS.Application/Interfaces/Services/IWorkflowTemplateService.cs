@@ -11,4 +11,5 @@ public interface IWorkflowTemplateService
     Task<Result<WorkflowTemplateDto>> UpdateAsync(Guid id, WorkflowTemplateUpdateDto dto);
     Task<Result> DeleteAsync(Guid id);
     Task<Result<WorkflowTemplateDto>> SetStepsAsync(Guid id, List<WorkflowStepUpsertDto> steps);
+    Task<Result<WorkflowTemplateDto>> SetEmailActionsAsync(Guid id, List<WorkflowEmailActionUpsertDto> actions, Guid userId);
 }

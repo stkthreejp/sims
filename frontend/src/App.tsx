@@ -66,6 +66,7 @@ const TaskQueuePage = lazy(() => import('@/pages/tasks/TaskQueuePage').then((m) 
 const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage').then((m) => ({ default: m.AdminHomePage })))
 const TaskTypesAdminPage = lazy(() => import('@/pages/admin/TaskTypesAdminPage').then((m) => ({ default: m.TaskTypesAdminPage })))
 const WorkflowsAdminPage = lazy(() => import('@/pages/admin/WorkflowsAdminPage').then((m) => ({ default: m.WorkflowsAdminPage })))
+const AutomatedEmailsAdminPage = lazy(() => import('@/pages/admin/AutomatedEmailsAdminPage').then((m) => ({ default: m.AutomatedEmailsAdminPage })))
 const HolidayCalendarAdminPage = lazy(() => import('@/pages/admin/HolidayCalendarAdminPage').then((m) => ({ default: m.HolidayCalendarAdminPage })))
 const EscalationRulesAdminPage = lazy(() => import('@/pages/admin/EscalationRulesAdminPage').then((m) => ({ default: m.EscalationRulesAdminPage })))
 const FeesAdminPage = lazy(() => import('@/pages/admin/FeesAdminPage').then((m) => ({ default: m.FeesAdminPage })))
@@ -281,6 +282,7 @@ export default function App() {
               <Route path="/admin" element={<AdminHomePage />} />
               <Route path="/admin/task-types" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <TaskTypesAdminPage />)} />
               <Route path="/admin/workflows" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <WorkflowsAdminPage />)} />
+              <Route path="/admin/automated-emails" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <AutomatedEmailsAdminPage />)} />
               <Route path="/admin/holiday-calendar" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <HolidayCalendarAdminPage />)} />
               <Route path="/admin/escalation-rules" element={withAllPermissions([Permissions.NavAdminTasks, Permissions.AdminSystemManage], <EscalationRulesAdminPage />)} />
               <Route path="/admin/fees" element={withAllPermissions([Permissions.NavAdminFees, Permissions.AdminSystemManage], <FeesAdminPage />)} />

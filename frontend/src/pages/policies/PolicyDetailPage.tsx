@@ -23,6 +23,7 @@ import type { DocumentTemplateListItem } from '@/types/documentTemplate.types'
 import type { UnderwritingReferralSummary } from '@/types/submission.types'
 import { DocumentsSection } from '@/components/documents/DocumentsSection'
 import { UnderwritingControlEnforcementPanel } from '@/components/underwriting/UnderwritingControlEnforcementPanel'
+import { EmailDraftReviewDrawer } from '@/components/communications/EmailDraftReviewDrawer'
 import { usePermissions } from '@/hooks/usePermissions'
 
 const POLICY_STATUS_PILL: Record<Policy['status'], string> = {
@@ -1235,6 +1236,7 @@ function TransactionArtifactDetails({
 }) {
   const qc = useQueryClient()
   const [activeSection, setActiveSection] = useState('Versions')
+  const [reviewEmailId, setReviewEmailId] = useState<string | null>(null)
   const proofUploadConfig = getTransactionProofUploadConfig(artifacts.transaction.transactionType)
   const proofUpload = useMutation({
     mutationFn: (file: File) =>
@@ -1345,7 +1347,15 @@ function TransactionArtifactDetails({
                   key={communication.id}
                   title={communication.subject}
                   meta={`${formatCommunicationPurpose(communication.purpose)} - ${communication.status}`}
-                  value={communication.graphMessageWebLink ? (
+                  value={communication.status === 'Draft' || communication.status === 'Failed' ? (
+                    <button
+                      type="button"
+                      onClick={() => setReviewEmailId(communication.id)}
+                      style={{ color: 'var(--accent-ink)' }}
+                    >
+                      Review &amp; send
+                    </button>
+                  ) : communication.graphMessageWebLink ? (
                     <a
                       href={communication.graphMessageWebLink}
                       target="_blank"
@@ -1361,6 +1371,11 @@ function TransactionArtifactDetails({
               ))}
             </CompactList>
           )}
+          <EmailDraftReviewDrawer
+            communicationId={reviewEmailId}
+            onClose={() => setReviewEmailId(null)}
+            onChanged={() => qc.invalidateQueries({ queryKey: ['policies', artifacts.transaction.policyId, 'transactions', artifacts.transaction.id, 'artifacts'] })}
+          />
 
           {activeSection === 'Accounting' && (
             <CompactList empty="No linked invoices or accounting records.">
