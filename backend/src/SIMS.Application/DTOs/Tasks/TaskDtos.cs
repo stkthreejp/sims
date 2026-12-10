@@ -10,6 +10,7 @@ public class TaskTypeDto
     public TaskPriority DefaultPriority { get; set; }
     public string? AssignedRoleTemplate { get; set; }
     public string? DueDateFormula { get; set; }
+    public string? VisibleFromFormula { get; set; }
     public bool IsActive { get; set; }
     public Guid? ParentTaskTypeId { get; set; }
     public string? ParentTaskTypeName { get; set; }
@@ -31,6 +32,7 @@ public class TaskTypeCreateDto
     public TaskPriority DefaultPriority { get; set; } = TaskPriority.Medium;
     public string? AssignedRoleTemplate { get; set; }
     public string? DueDateFormula { get; set; }
+    public string? VisibleFromFormula { get; set; }
     public bool IsActive { get; set; } = true;
     public Guid? ParentTaskTypeId { get; set; }
 }
@@ -50,6 +52,7 @@ public class TaskInstanceListItemDto
     public TaskInstanceStatus Status { get; set; }
     public TaskPriority Priority { get; set; }
     public DateTime DueDate { get; set; }
+    public DateTime? VisibleFrom { get; set; }
     public bool IsOverdue { get; set; }
     public int EscalationLevel { get; set; }
     public string? PolicyTransactionNumber { get; set; }
@@ -91,4 +94,27 @@ public class UpdateTaskStatusDto
 public class ReassignTaskDto
 {
     public Guid NewUserId { get; set; }
+}
+
+// ── Out-of-office delegation ──────────────────────────────────────────────
+
+public class UserDelegationDto
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string? UserName { get; set; }
+    public Guid DelegateToUserId { get; set; }
+    public string? DelegateToUserName { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    public bool IsCurrent { get; set; }
+}
+
+public class UserDelegationCreateDto
+{
+    /// <summary>Whose tasks to forward. Blank = the current user (others require admin.users.manage).</summary>
+    public Guid? UserId { get; set; }
+    public Guid DelegateToUserId { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
 }

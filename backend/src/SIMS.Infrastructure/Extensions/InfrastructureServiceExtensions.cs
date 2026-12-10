@@ -252,6 +252,24 @@ public static class InfrastructureServiceExtensions
         }
         await db.SaveChangesAsync();
 
+        // Seed workflow trigger events — the code fires these names; admins attach templates to them.
+        var existingEvents = await db.SystemEvents.IgnoreQueryFilters().ToListAsync();
+        foreach (var def in WorkflowEventCatalog.Events)
+        {
+            var existing = existingEvents.FirstOrDefault(e => e.EventName == def.EventName);
+            if (existing == null)
+            {
+                db.SystemEvents.Add(new SystemEvent { EventName = def.EventName, Description = def.Description });
+            }
+            else if (existing.Description != def.Description || existing.IsDeleted)
+            {
+                existing.Description = def.Description;
+                existing.IsDeleted = false;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+        await db.SaveChangesAsync();
+
         // Seed roles
         var roleDefinitions = new Dictionary<string, (string description, string[] permissions)>
         {

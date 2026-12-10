@@ -97,6 +97,7 @@ public class CashApplicationService : ICashApplicationService
             : null;
 
         var newApplications = new List<CashApplication>();
+        var paidBefore = invoices.Values.Where(i => i.Status == "Paid").Select(i => i.Id).ToHashSet();
 
         foreach (var line in req.Lines)
         {
@@ -151,6 +152,14 @@ public class CashApplicationService : ICashApplicationService
 
         if (dbTransaction != null)
             await dbTransaction.CommitAsync(ct);
+
+        foreach (var app in newApplications)
+        {
+            var appliedInvoice = invoices[app.InvoiceId];
+            await WorkflowBillingEvents.CashAppliedAsync(
+                _sp, appliedInvoice, receipt, app.GrossApplied,
+                becamePaid: appliedInvoice.Status == "Paid" && !paidBefore.Contains(appliedInvoice.Id));
+        }
 
         // Reload for response
         var updatedReceipt = await db.Set<Receipt>()

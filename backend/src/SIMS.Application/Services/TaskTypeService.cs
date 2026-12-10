@@ -48,6 +48,11 @@ public class TaskTypeService : ITaskTypeService
         if (string.IsNullOrWhiteSpace(dto.Name))
             return Result<TaskTypeDto>.Failure("VALIDATION", "Name is required.");
 
+        var formulaError = ValidateFormula(dto.DueDateFormula, "Due date formula")
+                        ?? ValidateFormula(dto.VisibleFromFormula, "Show-from formula");
+        if (formulaError != null)
+            return Result<TaskTypeDto>.Failure("VALIDATION", formulaError);
+
         var nameTaken = await Db.Set<TaskType>()
             .AnyAsync(t => t.Name == dto.Name.Trim());
         if (nameTaken)
@@ -68,6 +73,7 @@ public class TaskTypeService : ITaskTypeService
             DefaultPriority = dto.DefaultPriority,
             AssignedRoleTemplate = dto.AssignedRoleTemplate?.Trim(),
             DueDateFormula = dto.DueDateFormula?.Trim(),
+            VisibleFromFormula = NullIfBlank(dto.VisibleFromFormula),
             IsActive = dto.IsActive,
             ParentTaskTypeId = dto.ParentTaskTypeId,
         };
@@ -93,6 +99,12 @@ public class TaskTypeService : ITaskTypeService
         if (string.IsNullOrWhiteSpace(dto.Name))
             return Result<TaskTypeDto>.Failure("VALIDATION", "Name is required.");
 
+        // Only re-validate formulas that changed, so legacy values don't block unrelated edits.
+        var formulaError = (dto.DueDateFormula?.Trim() == taskType.DueDateFormula ? null : ValidateFormula(dto.DueDateFormula, "Due date formula"))
+                        ?? (NullIfBlank(dto.VisibleFromFormula) == taskType.VisibleFromFormula ? null : ValidateFormula(dto.VisibleFromFormula, "Show-from formula"));
+        if (formulaError != null)
+            return Result<TaskTypeDto>.Failure("VALIDATION", formulaError);
+
         var nameTaken = await Db.Set<TaskType>()
             .AnyAsync(t => t.Name == dto.Name.Trim() && t.Id != id);
         if (nameTaken)
@@ -114,6 +126,7 @@ public class TaskTypeService : ITaskTypeService
         taskType.DefaultPriority = dto.DefaultPriority;
         taskType.AssignedRoleTemplate = dto.AssignedRoleTemplate?.Trim();
         taskType.DueDateFormula = dto.DueDateFormula?.Trim();
+        taskType.VisibleFromFormula = NullIfBlank(dto.VisibleFromFormula);
         taskType.IsActive = dto.IsActive;
         taskType.ParentTaskTypeId = dto.ParentTaskTypeId;
         taskType.UpdatedAt = DateTime.UtcNow;
@@ -139,6 +152,25 @@ public class TaskTypeService : ITaskTypeService
         return Result.Success();
     }
 
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Blank is allowed. Otherwise the formula must parse and anchor on a known date field.</summary>
+    private static string? ValidateFormula(string? formula, string label)
+    {
+        if (string.IsNullOrWhiteSpace(formula))
+            return null;
+
+        var parsed = DueDateFormulaParser.Parse(formula);
+        if (!parsed.IsSuccess)
+            return $"{label}: '{formula.Trim()}' is not valid. Use Field+Nd, Field-Nd or Nbd for business days, e.g. ExpirationDate-90d or CreatedDate+3bd.";
+
+        if (!WorkflowEventCatalog.AllDateFieldNames.Contains(parsed.Value!.VarName))
+            return $"{label}: '{parsed.Value.VarName}' is not a date field. Available: {string.Join(", ", WorkflowEventCatalog.AllDateFieldNames.OrderBy(n => n))}.";
+
+        return null;
+    }
+
     private static TaskTypeDto MapToDto(TaskType t) => new()
     {
         Id = t.Id,
@@ -147,6 +179,7 @@ public class TaskTypeService : ITaskTypeService
         DefaultPriority = t.DefaultPriority,
         AssignedRoleTemplate = t.AssignedRoleTemplate,
         DueDateFormula = t.DueDateFormula,
+        VisibleFromFormula = t.VisibleFromFormula,
         IsActive = t.IsActive,
         ParentTaskTypeId = t.ParentTaskTypeId,
         ParentTaskTypeName = t.ParentTaskType?.Name,

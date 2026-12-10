@@ -9,6 +9,8 @@ public class TaskType : BaseEntity
     public TaskPriority DefaultPriority { get; set; } = TaskPriority.Medium;
     public string? AssignedRoleTemplate { get; set; }
     public string? DueDateFormula { get; set; }
+    /// <summary>Optional formula (same syntax as DueDateFormula) for when the task appears in queues. Blank = visible immediately.</summary>
+    public string? VisibleFromFormula { get; set; }
     public bool IsActive { get; set; } = true;
     public Guid? ParentTaskTypeId { get; set; }
 

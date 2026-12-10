@@ -59,6 +59,17 @@ public class SystemEventDto
     public Guid Id { get; set; }
     public string EventName { get; set; } = string.Empty;
     public string? Description { get; set; }
+    /// <summary>The record type the event fires on (templates must use the same entity type). Null for events not in the code catalog.</summary>
+    public TaskEntityType? EntityType { get; set; }
+    /// <summary>Fields available to formulas and trigger conditions on this event.</summary>
+    public List<SystemEventFieldDto> Fields { get; set; } = [];
+}
+
+public class SystemEventFieldDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
 }
 
 // ── HolidayCalendar ──────────────────────────────────────────────────────────

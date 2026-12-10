@@ -29,6 +29,7 @@ public class TaskNotificationWorker : BackgroundService
                 var svc = scope.ServiceProvider.GetRequiredService<ITaskNotificationService>();
 
                 await svc.SendAssignmentNotificationsAsync(stoppingToken);
+                await svc.SendReassignmentNotificationsAsync(stoppingToken);
                 await svc.SendReminderNotificationsAsync(stoppingToken);
                 await svc.SendOverdueNotificationsAsync(stoppingToken);
                 await svc.SendMorningDigestAsync(stoppingToken);

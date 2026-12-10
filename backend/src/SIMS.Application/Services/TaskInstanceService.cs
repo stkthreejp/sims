@@ -41,6 +41,7 @@ public class TaskInstanceService : ITaskInstanceService
             .Include(t => t.WorkflowStep)
             .Where(t => t.AssignedUserId.HasValue
                      && assigneeIds.Contains(t.AssignedUserId.Value)
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now)
                      && (t.Status == TaskInstanceStatus.Open
                          || t.Status == TaskInstanceStatus.InProgress
                          || t.Status == TaskInstanceStatus.Blocked))
@@ -68,6 +69,118 @@ public class TaskInstanceService : ITaskInstanceService
         await AddPolicyTransactionContextAsync(dtos);
         return dtos;
     }
+
+    public async Task<IEnumerable<TaskInstanceListItemDto>> GetUnassignedAsync()
+    {
+        var now = DateTime.UtcNow;
+        var tasks = await Db.Set<TaskInstance>()
+            .Include(t => t.TaskType)
+            .Where(t => !t.AssignedUserId.HasValue
+                     && (t.VisibleFrom == null || t.VisibleFrom <= now)
+                     && (t.Status == TaskInstanceStatus.Open
+                         || t.Status == TaskInstanceStatus.InProgress
+                         || t.Status == TaskInstanceStatus.Blocked))
+            .OrderByDescending(t => t.Priority)
+            .ThenBy(t => t.DueDate)
+            .ToListAsync();
+
+        var dtos = tasks.Select(t => MapToListItem(t, now)).ToList();
+        await AddPolicyTransactionContextAsync(dtos);
+        return dtos;
+    }
+
+    // ── Out-of-office delegation ──────────────────────────────────────────────
+
+    public async Task<IEnumerable<UserDelegationDto>> GetDelegationsAsync(Guid? userId)
+    {
+        var now = DateTime.UtcNow;
+        var rows = await Db.Set<UserDelegation>()
+            .Where(d => d.IsActive && !d.IsDeleted && d.EndDate >= now
+                     && (userId == null || d.UserId == userId || d.DelegateToUserId == userId))
+            .OrderBy(d => d.StartDate)
+            .ToListAsync();
+
+        var names = await UserNamesAsync(rows.SelectMany(d => new[] { d.UserId, d.DelegateToUserId }));
+        return rows.Select(d => MapDelegation(d, names, now)).ToList();
+    }
+
+    public async Task<Result<UserDelegationDto>> CreateDelegationAsync(Guid userId, UserDelegationCreateDto dto)
+    {
+        if (dto.DelegateToUserId == Guid.Empty)
+            return Result<UserDelegationDto>.Failure("VALIDATION", "Choose who should receive the tasks.");
+        if (dto.DelegateToUserId == userId)
+            return Result<UserDelegationDto>.Failure("VALIDATION", "You can't forward tasks to the same person.");
+        if (dto.EndDate <= dto.StartDate)
+            return Result<UserDelegationDto>.Failure("VALIDATION", "End date must be after the start date.");
+        if (dto.EndDate <= DateTime.UtcNow)
+            return Result<UserDelegationDto>.Failure("VALIDATION", "End date must be in the future.");
+
+        var userIds = new[] { userId, dto.DelegateToUserId };
+        var found = await Db.Set<User>().Where(u => userIds.Contains(u.Id)).CountAsync();
+        if (found != 2)
+            return Result<UserDelegationDto>.Failure("NOT_FOUND", "User not found.");
+
+        // Overlapping delegations would make forwarding ambiguous.
+        var overlaps = await Db.Set<UserDelegation>().AnyAsync(d =>
+            d.UserId == userId && d.IsActive && !d.IsDeleted
+            && d.StartDate < dto.EndDate && d.EndDate > dto.StartDate);
+        if (overlaps)
+            return Result<UserDelegationDto>.Failure("OVERLAP", "There is already an out-of-office period covering these dates. End it first.");
+
+        // No chains: the delegate must not be forwarding their own tasks during this period.
+        var delegateAway = await Db.Set<UserDelegation>().AnyAsync(d =>
+            d.UserId == dto.DelegateToUserId && d.IsActive && !d.IsDeleted
+            && d.StartDate < dto.EndDate && d.EndDate > dto.StartDate);
+        if (delegateAway)
+            return Result<UserDelegationDto>.Failure("DELEGATE_AWAY", "That person is out of office during these dates. Pick someone else.");
+
+        var delegation = new UserDelegation
+        {
+            UserId = userId,
+            DelegateToUserId = dto.DelegateToUserId,
+            StartDate = DateTime.SpecifyKind(dto.StartDate, DateTimeKind.Utc),
+            EndDate = DateTime.SpecifyKind(dto.EndDate, DateTimeKind.Utc),
+            IsActive = true,
+        };
+        Db.Set<UserDelegation>().Add(delegation);
+        await Db.SaveChangesAsync();
+
+        var names = await UserNamesAsync(userIds);
+        return Result<UserDelegationDto>.Success(MapDelegation(delegation, names, DateTime.UtcNow));
+    }
+
+    public async Task<Result> EndDelegationAsync(Guid id, Guid actorUserId, bool canManageOthers)
+    {
+        var delegation = await Db.Set<UserDelegation>().FirstOrDefaultAsync(d => d.Id == id && !d.IsDeleted);
+        if (delegation == null)
+            return Result.Failure("NOT_FOUND", "Out-of-office period not found.");
+        if (delegation.UserId != actorUserId && !canManageOthers)
+            return Result.Failure("FORBIDDEN", "You can only end your own out-of-office periods.");
+
+        delegation.IsActive = false;
+        delegation.UpdatedAt = DateTime.UtcNow;
+        await Db.SaveChangesAsync();
+        return Result.Success();
+    }
+
+    private async Task<Dictionary<Guid, string>> UserNamesAsync(IEnumerable<Guid> ids)
+    {
+        var list = ids.Distinct().ToList();
+        var users = await Db.Set<User>().Where(u => list.Contains(u.Id)).ToListAsync();
+        return users.ToDictionary(u => u.Id, u => u.FullName);
+    }
+
+    private static UserDelegationDto MapDelegation(UserDelegation d, Dictionary<Guid, string> names, DateTime now) => new()
+    {
+        Id = d.Id,
+        UserId = d.UserId,
+        UserName = names.GetValueOrDefault(d.UserId),
+        DelegateToUserId = d.DelegateToUserId,
+        DelegateToUserName = names.GetValueOrDefault(d.DelegateToUserId),
+        StartDate = d.StartDate,
+        EndDate = d.EndDate,
+        IsCurrent = d.StartDate <= now && d.EndDate >= now,
+    };
 
     public async Task<Result<TaskInstanceDto>> GetByIdAsync(Guid id)
     {
@@ -295,6 +408,7 @@ public class TaskInstanceService : ITaskInstanceService
             Status          = t.Status,
             Priority        = t.Priority,
             DueDate         = t.DueDate,
+            VisibleFrom     = t.VisibleFrom,
             IsOverdue       = t.Status != TaskInstanceStatus.Closed && t.Status != TaskInstanceStatus.Cancelled && t.DueDate < now,
             EscalationLevel = t.EscalationLevel,
             CreatedAt       = t.CreatedAt,
@@ -364,6 +478,7 @@ public class TaskInstanceService : ITaskInstanceService
             Status                 = t.Status,
             Priority               = t.Priority,
             DueDate                = t.DueDate,
+            VisibleFrom            = t.VisibleFrom,
             IsOverdue              = t.Status != TaskInstanceStatus.Closed && t.Status != TaskInstanceStatus.Cancelled && t.DueDate < now,
             EscalationLevel        = t.EscalationLevel,
             CompletedAt            = t.CompletedAt,

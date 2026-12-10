@@ -165,7 +165,7 @@ public class PolicyTransactionLifecycleService : IPolicyTransactionLifecycleServ
 
         await _workflow.FireEventAsync(
             eventName,
-            TaskEntityType.Policy,
+            TaskEntityType.PolicyTransaction,
             transaction.Id,
             BuildContext(transaction, fromStatus, toStatus));
     }

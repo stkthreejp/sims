@@ -51,7 +51,7 @@ public class DueDateFormulaServiceTests
     {
         var svc = CreateService();
 
-        var result = await svc.EvaluateAsync("Policy.EffectiveDate - 45d", []);
+        var result = await svc.EvaluateAsync("[Policy.EffectiveDate] 45d", []); // missing operator
 
         Assert.False(result.IsSuccess);
         Assert.Equal("INVALID_FORMULA", result.ErrorCode);

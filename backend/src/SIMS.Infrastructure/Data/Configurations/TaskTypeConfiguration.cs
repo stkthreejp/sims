@@ -14,6 +14,7 @@ public class TaskTypeConfiguration : IEntityTypeConfiguration<TaskType>
         builder.Property(t => t.Description).HasMaxLength(1000);
         builder.Property(t => t.AssignedRoleTemplate).HasMaxLength(100);
         builder.Property(t => t.DueDateFormula).HasMaxLength(500);
+        builder.Property(t => t.VisibleFromFormula).HasMaxLength(500);
         builder.Property(t => t.DefaultPriority).HasConversion<int>();
 
         builder.HasOne(t => t.ParentTaskType)

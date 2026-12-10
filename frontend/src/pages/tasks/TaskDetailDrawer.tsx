@@ -40,6 +40,7 @@ function entityUrl(entityType: TaskEntityType, entityId: string): string | null 
   switch (entityType) {
     case 'Submission':         return `/submissions/${entityId}`
     case 'Policy':             return `/policies/${entityId}`
+    case 'Quote':              return `/quotes/${entityId}`
     case 'ComplianceDocument': return `/compliance-documentation/${entityId}`
     case 'Account':            return `/insureds/${entityId}`
     default:                   return null

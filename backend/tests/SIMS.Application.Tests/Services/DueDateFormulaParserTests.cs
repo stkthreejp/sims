@@ -32,7 +32,20 @@ public class DueDateFormulaParserTests
     }
 
     [Theory]
-    [InlineData("Policy.EffectiveDate - 45d")]   // missing brackets
+    [InlineData("Policy.EffectiveDate - 45d", -1, 45, false)]
+    [InlineData("ExpirationDate-90d", -1, 90, false)]
+    [InlineData("CreatedDate+3bd", 1, 3, true)]
+    public void Parse_BracketsAreOptional(string formula, int sign, int amount, bool businessDays)
+    {
+        var result = DueDateFormulaParser.Parse(formula);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(sign, result.Value!.Sign);
+        Assert.Equal(amount, result.Value.Amount);
+        Assert.Equal(businessDays, result.Value.BusinessDays);
+    }
+
+    [Theory]
     [InlineData("[Policy.EffectiveDate] 45d")]    // missing operator
     [InlineData("[Policy.EffectiveDate] + d")]    // missing number
     [InlineData("")]

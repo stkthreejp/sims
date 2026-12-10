@@ -13,6 +13,8 @@ public class TaskInstance : BaseEntity
     public TaskInstanceStatus Status { get; set; } = TaskInstanceStatus.Open;
     public TaskPriority Priority { get; set; } = TaskPriority.Medium;
     public DateTime DueDate { get; set; }
+    /// <summary>When set (future), the task is hidden from work queues and notifications until this time.</summary>
+    public DateTime? VisibleFrom { get; set; }
     public DateTime? CompletedAt { get; set; }
     public Guid? CompletedByUserId { get; set; }
     public string? ReferenceUrl { get; set; }
