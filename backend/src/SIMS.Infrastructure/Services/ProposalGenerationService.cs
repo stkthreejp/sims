@@ -618,6 +618,7 @@ public class ProposalGenerationService : IProposalGenerationService
             "Quote.LineOfBusiness" => quote.LineOfBusiness.ToString(),
             "Submission.State" => ResolvePackageState(quote),
             "Submission.LossPayeeCount" => quote.Submission.AdditionalInterests.Count(i => !i.IsDeleted && i.LineOfBusiness == quote.LineOfBusiness && i.LossPayee),
+            "Submission.GLClassificationCount" => quote.Submission.GLClassifications.Count(c => !c.IsDeleted),
             _ => null,
         };
 

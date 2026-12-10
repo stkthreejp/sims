@@ -223,6 +223,7 @@ export function SubmissionDetailPage() {
     lossPayee: false,
     waiverOfSubrogation: false,
     primaryNonContributory: false,
+    namedInsured: false,
   })
   const [showAdditionalInterestForm, setShowAdditionalInterestForm] = useState(false)
   const [additionalInterestForm, setAdditionalInterestForm] = useState<SubmissionAdditionalInterestCreate>(emptyAdditionalInterestForm())
@@ -2312,6 +2313,7 @@ export function SubmissionDetailPage() {
                   <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}><input type="checkbox" checked={additionalInterestForm.lossPayee} onChange={(e) => setAdditionalInterestForm((f) => ({ ...f, lossPayee: e.target.checked }))} /> Loss Payee</label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}><input type="checkbox" checked={additionalInterestForm.waiverOfSubrogation} onChange={(e) => setAdditionalInterestForm((f) => ({ ...f, waiverOfSubrogation: e.target.checked }))} /> Waiver of Subrogation</label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}><input type="checkbox" checked={additionalInterestForm.primaryNonContributory} onChange={(e) => setAdditionalInterestForm((f) => ({ ...f, primaryNonContributory: e.target.checked }))} /> Primary & Non-Contributory</label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}><input type="checkbox" checked={additionalInterestForm.namedInsured ?? false} onChange={(e) => setAdditionalInterestForm((f) => ({ ...f, namedInsured: e.target.checked }))} /> Named Insured</label>
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button onClick={() => saveAdditionalInterestMutation.mutate(additionalInterestForm)} disabled={!additionalInterestForm.name || saveAdditionalInterestMutation.isPending} className="sd-btn primary sm"><Check size={13} /> Save</button>
@@ -2338,6 +2340,7 @@ export function SubmissionDetailPage() {
                       a.lossPayee ? 'LP' : null,
                       a.waiverOfSubrogation ? 'WOS' : null,
                       a.primaryNonContributory ? 'PNC' : null,
+                      a.namedInsured ? 'NI' : null,
                     ].filter((v): v is string => Boolean(v))
                     const address = [a.addressLine1, a.city, a.state, a.zipCode].filter(Boolean).join(', ')
                     return (
@@ -2349,7 +2352,7 @@ export function SubmissionDetailPage() {
                         <td>{address || '-'}</td>
                         <td style={{ padding: '8px 14px' }}>
                           <div style={{ display: 'flex', gap: 4 }}>
-                            <button onClick={() => { setAdditionalInterestForm({ lineOfBusiness: a.lineOfBusiness, name: a.name, addressLine1: a.addressLine1 ?? undefined, addressLine2: a.addressLine2 ?? undefined, city: a.city ?? undefined, state: a.state ?? undefined, zipCode: a.zipCode ?? undefined, email: a.email ?? undefined, phone: a.phone ?? undefined, appliesToType: a.appliesToType, scheduledItemNumbers: a.scheduledItemNumbers ?? undefined, additionalInsured: a.additionalInsured, lossPayee: a.lossPayee, waiverOfSubrogation: a.waiverOfSubrogation, primaryNonContributory: a.primaryNonContributory, notes: a.notes ?? undefined }); setEditingAdditionalInterestId(a.id); setShowAdditionalInterestForm(true) }} className="sims-icon-btn hover:text-sky-600" title="Edit additional interest"><Pencil size={12} /></button>
+                            <button onClick={() => { setAdditionalInterestForm({ lineOfBusiness: a.lineOfBusiness, name: a.name, addressLine1: a.addressLine1 ?? undefined, addressLine2: a.addressLine2 ?? undefined, city: a.city ?? undefined, state: a.state ?? undefined, zipCode: a.zipCode ?? undefined, email: a.email ?? undefined, phone: a.phone ?? undefined, appliesToType: a.appliesToType, scheduledItemNumbers: a.scheduledItemNumbers ?? undefined, additionalInsured: a.additionalInsured, lossPayee: a.lossPayee, waiverOfSubrogation: a.waiverOfSubrogation, primaryNonContributory: a.primaryNonContributory, namedInsured: a.namedInsured, notes: a.notes ?? undefined }); setEditingAdditionalInterestId(a.id); setShowAdditionalInterestForm(true) }} className="sims-icon-btn hover:text-sky-600" title="Edit additional interest"><Pencil size={12} /></button>
                             <button onClick={() => { if (confirm('Remove additional interest?')) deleteAdditionalInterestMutation.mutate(a.id) }} className="sims-icon-btn hover:text-red-500" title="Remove additional interest"><Trash2 size={12} /></button>
                           </div>
                         </td>

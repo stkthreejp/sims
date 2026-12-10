@@ -24,5 +24,6 @@ public class SubmissionAdditionalInterest : BaseEntity
     public bool LossPayee { get; set; }
     public bool WaiverOfSubrogation { get; set; }
     public bool PrimaryNonContributory { get; set; }
+    public bool NamedInsured { get; set; }
     public string? Notes { get; set; }
 }

@@ -241,6 +241,7 @@ export interface SubmissionAdditionalInterest {
   lossPayee: boolean
   waiverOfSubrogation: boolean
   primaryNonContributory: boolean
+  namedInsured: boolean
   notes: string | null
   createdAt: string
 }
@@ -261,6 +262,7 @@ export interface SubmissionAdditionalInterestCreate {
   lossPayee: boolean
   waiverOfSubrogation: boolean
   primaryNonContributory: boolean
+  namedInsured?: boolean
   notes?: string
 }
 

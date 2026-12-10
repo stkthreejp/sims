@@ -212,6 +212,7 @@ public class PolicyVersionService : IPolicyVersionService
                 i.LossPayee,
                 i.WaiverOfSubrogation,
                 i.PrimaryNonContributory,
+                i.NamedInsured,
                 i.Notes,
             })
             .ToListAsync(ct);

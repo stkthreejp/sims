@@ -96,6 +96,51 @@ public class QuotePolicyFormSelectionServiceTests
         Assert.Equal("LONG-AL", selection.FormNumber);
     }
 
+    [Theory]
+    [InlineData(5, 1, false)]
+    [InlineData(6, 0, true)]
+    [InlineData(6, 1, false)]
+    public async Task ResetFromPackageAsync_GLClassificationCountTriggerCountsActiveClasses(int classCount, int deletedCount, bool expectSchedule)
+    {
+        await using var db = CreateDb();
+        var programId = Guid.NewGuid();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Oden Specialty" };
+        var quote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, programId);
+        var decForm = CreateTemplate("CG DS 01 10 01", "GL declarations");
+        var scheduleForm = CreateTemplate("CLASS-SCHED", "Schedule of classifications");
+        var package = CreatePackage(carrier, PolicyLineOfBusiness.GeneralLiability, "GA", "DALE GL GA", programId, decForm);
+        package.Forms.Add(new PolicyPackageForm
+        {
+            Id = Guid.NewGuid(),
+            PolicyPackageConfigurationId = package.Id,
+            PolicyPackageConfiguration = package,
+            PolicyFormTemplateId = scheduleForm.Id,
+            PolicyFormTemplate = scheduleForm,
+            SequenceOrder = 2,
+            FormType = PolicyFormType.Conditional,
+            TriggerConditionJson = "{\"path\":\"Submission.GLClassificationCount\",\"greaterThan\":5}",
+        });
+        for (var i = 0; i < classCount; i++)
+        {
+            quote.Submission.GLClassifications.Add(new SubmissionGLClassification
+            {
+                Id = Guid.NewGuid(),
+                SubmissionId = quote.Submission.Id,
+                LocationNumber = 1,
+                ClassCode = $"{10000 + i}",
+                IsDeleted = i < deletedCount,
+            });
+        }
+        db.AddRange(carrier, quote.Submission.Insured, quote.Submission, quote, decForm, scheduleForm, package);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).ResetFromPackageAsync(quote.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.Contains(result.Value!, s => s.FormNumber == "CG DS 01 10 01");
+        Assert.Equal(expectSchedule, result.Value!.Any(s => s.FormNumber == "CLASS-SCHED"));
+    }
+
     private static QuotePolicyFormSelectionService CreateService(PolicyFormsTestDbContext db)
     {
         var provider = new ServiceCollection()
@@ -222,7 +267,6 @@ public class QuotePolicyFormSelectionServiceTests
             modelBuilder.Entity<Submission>().Ignore(s => s.Vehicles);
             modelBuilder.Entity<Submission>().Ignore(s => s.PriorCarriers);
             modelBuilder.Entity<Submission>().Ignore(s => s.LossYears);
-            modelBuilder.Entity<Submission>().Ignore(s => s.GLClassifications);
             modelBuilder.Entity<Submission>().Ignore(s => s.Equipment);
             modelBuilder.Entity<Submission>().Ignore(s => s.AdditionalInterestBlankets);
             modelBuilder.Entity<Submission>().Ignore(s => s.Supplemental);

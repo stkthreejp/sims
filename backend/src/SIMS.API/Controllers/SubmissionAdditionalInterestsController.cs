@@ -122,7 +122,7 @@ public class SubmissionAdditionalInterestsController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.Name))
             return "Name is required.";
 
-        if (!dto.AdditionalInsured && !dto.LossPayee && !dto.WaiverOfSubrogation && !dto.PrimaryNonContributory)
+        if (!dto.AdditionalInsured && !dto.LossPayee && !dto.WaiverOfSubrogation && !dto.PrimaryNonContributory && !dto.NamedInsured)
             return "Select at least one requested interest.";
 
         if (dto.AppliesToType == Domain.Enums.AdditionalInterestAppliesToType.ScheduledItems &&
@@ -149,6 +149,7 @@ public class SubmissionAdditionalInterestsController : ControllerBase
         row.LossPayee = dto.LossPayee;
         row.WaiverOfSubrogation = dto.WaiverOfSubrogation;
         row.PrimaryNonContributory = dto.PrimaryNonContributory;
+        row.NamedInsured = dto.NamedInsured;
         row.Notes = dto.Notes?.Trim();
     }
 
@@ -171,6 +172,7 @@ public class SubmissionAdditionalInterestsController : ControllerBase
         LossPayee = a.LossPayee,
         WaiverOfSubrogation = a.WaiverOfSubrogation,
         PrimaryNonContributory = a.PrimaryNonContributory,
+        NamedInsured = a.NamedInsured,
         Notes = a.Notes,
         CreatedAt = a.CreatedAt,
     };

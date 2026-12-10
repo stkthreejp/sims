@@ -35,6 +35,7 @@ const TRIGGER_FIELDS = [
   { path: 'Rating.Tria', label: 'TRIA premium', kind: 'number' },
   { path: 'Rating.EndorsementPremium', label: 'Endorsement premium', kind: 'number' },
   { path: 'Submission.LossPayeeCount', label: 'Loss payee count', kind: 'number' },
+  { path: 'Submission.GLClassificationCount', label: 'GL classification count', kind: 'number' },
   { path: 'Quote.IsFilingState', label: 'Filing state', kind: 'boolean' },
   { path: 'Quote.LineOfBusiness', label: 'Line of business', kind: 'lob' },
 ] as const
