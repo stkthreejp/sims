@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ErrorState } from '@/components/common/ErrorState'
 import { getApiErrorMessage } from '@/lib/apiError'
+import { WorkflowEmailActionsEditor } from './WorkflowEmailActionsEditor'
 import type { WorkflowTemplate, WorkflowStep, TaskEntityType } from '@/types/task.types'
 
 const ENTITY_TYPES: TaskEntityType[] = ['Submission', 'Quote', 'PolicyTransaction', 'Policy', 'Account']
@@ -103,7 +104,7 @@ export function WorkflowsAdminPage() {
             >
               <div>
                 <p className="text-sm font-medium text-slate-800">{t.name}</p>
-                <p className="text-xs text-slate-500">{t.triggerEventName} · {t.stepCount} steps</p>
+                <p className="text-xs text-slate-500">{t.triggerEventName} · {t.stepCount} steps{t.emailActionCount ? ` · ${t.emailActionCount} email${t.emailActionCount === 1 ? '' : 's'}` : ''}</p>
               </div>
               <div className="flex items-center gap-1">
                 <button onClick={(e) => { e.stopPropagation(); if (confirm('Delete this template?')) remove(t.id) }} className="text-slate-300 hover:text-red-500 p-1"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -193,6 +194,8 @@ function StepEditor({ templateId }: { templateId: string }) {
         </div>
       )}
 
+      <WorkflowEmailActionsEditor key={template.id} template={template} eventFields={eventFields} />
+
       {eventFields.length > 0 && (
         <details className="text-xs text-slate-600">
           <summary className="cursor-pointer text-slate-500">Fields available on {template.triggerEventName}</summary>
@@ -201,7 +204,7 @@ function StepEditor({ templateId }: { templateId: string }) {
               <li key={f.name}><code>{f.name}</code> <span className="text-slate-400">({f.kind})</span>: {f.description}</li>
             ))}
           </ul>
-          <p className="mt-2 text-slate-500">Date fields can be used in task type due-date and show-from formulas. Any field can be used in a step condition.</p>
+          <p className="mt-2 text-slate-500">Date fields can be used in task type due-date and show-from formulas and in an email's send date. Any field can be used in a step or email condition.</p>
         </details>
       )}
     </div>

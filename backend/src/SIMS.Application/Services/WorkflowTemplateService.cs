@@ -2,6 +2,7 @@ using SIMS.Application.Common;
 using SIMS.Application.DTOs.Tasks;
 using SIMS.Application.Interfaces.Services;
 using SIMS.Domain.Entities;
+using SIMS.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace SIMS.Application.Services;
@@ -18,6 +19,7 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         var templates = await Db.Set<WorkflowTemplate>()
             .Include(t => t.TriggerEvent)
             .Include(t => t.Steps)
+            .Include(t => t.EmailActions)
             .OrderBy(t => t.Name)
             .ToListAsync();
 
@@ -30,6 +32,8 @@ public class WorkflowTemplateService : IWorkflowTemplateService
             .Include(t => t.TriggerEvent)
             .Include(t => t.Steps)
                 .ThenInclude(s => s.TaskType)
+            .Include(t => t.EmailActions)
+                .ThenInclude(a => a.EmailTemplate)
             .FirstOrDefaultAsync(t => t.Id == id);
 
         return template == null
@@ -173,6 +177,122 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         return await GetByIdAsync(id);
     }
 
+    public async Task<Result<WorkflowTemplateDto>> SetEmailActionsAsync(Guid id, List<WorkflowEmailActionUpsertDto> actions, Guid userId)
+    {
+        var template = await Db.Set<WorkflowTemplate>()
+            .Include(t => t.TriggerEvent)
+            .Include(t => t.EmailActions)
+            .FirstOrDefaultAsync(t => t.Id == id);
+        if (template == null) return Result<WorkflowTemplateDto>.Failure("NOT_FOUND", "Workflow template not found.");
+
+        var eventDateFields = WorkflowEventCatalog.FieldsFor(template.TriggerEvent.EventName)
+            .Where(f => f.Kind == WorkflowEventCatalog.KindDate)
+            .Select(f => f.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var templateIds = actions.Select(a => a.EmailTemplateId)
+            .Concat(actions.SelectMany(a => a.AttachmentTemplateIds))
+            .Distinct()
+            .ToList();
+        var docTemplates = await Db.Set<DocumentTemplate>()
+            .Where(t => templateIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Name, t.Kind })
+            .ToDictionaryAsync(t => t.Id);
+
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var a = actions[i];
+            var label = string.IsNullOrWhiteSpace(a.Name) ? $"Email {i + 1}" : $"Email '{a.Name.Trim()}'";
+            if (string.IsNullOrWhiteSpace(a.Name))
+                return Fail($"Email {i + 1}: a name is required.");
+
+            if (!docTemplates.TryGetValue(a.EmailTemplateId, out var emailTemplate))
+                return Fail($"{label}: choose an email template.");
+            if (emailTemplate.Kind == DocumentTemplateKind.Document)
+                return Fail($"{label}: '{emailTemplate.Name}' is a document template. Choose an email template (Doc Library kind Email or Document & Email).");
+
+            foreach (var attachmentId in a.AttachmentTemplateIds)
+            {
+                if (!docTemplates.TryGetValue(attachmentId, out var att))
+                    return Fail($"{label}: an attachment template no longer exists.");
+                if (att.Kind == DocumentTemplateKind.Email)
+                    return Fail($"{label}: '{att.Name}' is an email-only template and can't be generated as an attachment.");
+            }
+
+            foreach (var docType in a.AttachExistingDocumentTypes)
+                if (!Enum.TryParse<DocumentType>(docType, ignoreCase: true, out _))
+                    return Fail($"{label}: '{docType}' is not a document type.");
+
+            var toError = AutomatedEmailService.ValidateRecipientSpec(a.ToRecipients, required: true);
+            if (toError != null) return Fail($"{label} To: {toError}");
+            var ccError = AutomatedEmailService.ValidateRecipientSpec(a.CcRecipients, required: false);
+            if (ccError != null) return Fail($"{label} CC: {ccError}");
+            if (!string.IsNullOrWhiteSpace(a.ReplyTo))
+            {
+                var replyError = AutomatedEmailService.ValidateRecipientSpec(a.ReplyTo, required: false);
+                if (replyError != null) return Fail($"{label} reply-to: {replyError}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(a.TriggerCondition))
+            {
+                WorkflowEngineService.EvaluateCondition(a.TriggerCondition, new Dictionary<string, object>(), out var conditionError);
+                if (conditionError != null)
+                    return Fail($"{label} condition: {conditionError}. Use Field=Value, Field!=Value, Field=A|B, joined with &&.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(a.SendDateFormula))
+            {
+                var parsed = DueDateFormulaParser.Parse(a.SendDateFormula);
+                if (!parsed.IsSuccess)
+                    return Fail($"{label} send date: {parsed.ErrorMessage}");
+                if (!eventDateFields.Contains(parsed.Value!.VarName))
+                    return Fail($"{label} send date: '{parsed.Value.VarName}' is not a date on {template.TriggerEvent.EventName}. Available: {string.Join(", ", eventDateFields.OrderBy(n => n))}.");
+            }
+        }
+
+        var incomingIds = actions.Where(a => a.Id.HasValue).Select(a => a.Id!.Value).ToHashSet();
+        var now = DateTime.UtcNow;
+        foreach (var removed in template.EmailActions.Where(a => !incomingIds.Contains(a.Id)))
+        {
+            // Soft delete: queued emails keep their history and are skipped when due.
+            removed.IsDeleted = true;
+            removed.DeletedAt = now;
+            removed.UpdatedAt = now;
+        }
+
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var dto = actions[i];
+            var entity = dto.Id.HasValue ? template.EmailActions.FirstOrDefault(a => a.Id == dto.Id.Value) : null;
+            if (entity == null)
+            {
+                entity = new WorkflowEmailAction { WorkflowTemplateId = id, CreatedById = userId };
+                Db.Set<WorkflowEmailAction>().Add(entity);
+            }
+
+            entity.Name                        = dto.Name.Trim();
+            entity.StepOrder                   = dto.StepOrder > 0 ? dto.StepOrder : i + 1;
+            entity.IsActive                    = dto.IsActive;
+            entity.TriggerCondition            = string.IsNullOrWhiteSpace(dto.TriggerCondition) ? null : dto.TriggerCondition.Trim();
+            entity.EmailTemplateId             = dto.EmailTemplateId;
+            entity.Purpose                     = dto.Purpose;
+            entity.ToRecipients                = dto.ToRecipients.Trim();
+            entity.CcRecipients                = string.IsNullOrWhiteSpace(dto.CcRecipients) ? null : dto.CcRecipients.Trim();
+            entity.ReplyTo                     = string.IsNullOrWhiteSpace(dto.ReplyTo) ? null : dto.ReplyTo.Trim();
+            entity.AttachmentTemplateIds       = dto.AttachmentTemplateIds.Distinct().ToList();
+            entity.AttachExistingDocumentTypes = dto.AttachExistingDocumentTypes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            entity.SendMode                    = dto.SendMode;
+            entity.SendDateFormula             = string.IsNullOrWhiteSpace(dto.SendDateFormula) ? null : dto.SendDateFormula.Trim();
+            entity.OnlyIfPolicyActive          = dto.OnlyIfPolicyActive;
+            entity.UpdatedAt                   = now;
+        }
+
+        await Db.SaveChangesAsync();
+        return await GetByIdAsync(id);
+
+        static Result<WorkflowTemplateDto> Fail(string message) => Result<WorkflowTemplateDto>.Failure("VALIDATION", message);
+    }
+
     private static WorkflowTemplateListItemDto MapToListItem(WorkflowTemplate t) => new()
     {
         Id               = t.Id,
@@ -183,6 +303,7 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         TriggerEventName = t.TriggerEvent.EventName,
         EntityType       = t.EntityType,
         StepCount        = t.Steps.Count(s => !s.IsDeleted),
+        EmailActionCount = t.EmailActions.Count(a => !a.IsDeleted),
         CreatedAt        = t.CreatedAt,
     };
 
@@ -196,7 +317,30 @@ public class WorkflowTemplateService : IWorkflowTemplateService
         TriggerEventName = t.TriggerEvent.EventName,
         EntityType       = t.EntityType,
         StepCount        = t.Steps.Count(s => !s.IsDeleted),
+        EmailActionCount = t.EmailActions.Count(a => !a.IsDeleted),
         CreatedAt        = t.CreatedAt,
+        EmailActions     = t.EmailActions
+            .Where(a => !a.IsDeleted)
+            .OrderBy(a => a.StepOrder)
+            .Select(a => new WorkflowEmailActionDto
+            {
+                Id                          = a.Id,
+                Name                        = a.Name,
+                StepOrder                   = a.StepOrder,
+                IsActive                    = a.IsActive,
+                TriggerCondition            = a.TriggerCondition,
+                EmailTemplateId             = a.EmailTemplateId,
+                EmailTemplateName           = a.EmailTemplate?.Name ?? string.Empty,
+                Purpose                     = a.Purpose,
+                ToRecipients                = a.ToRecipients,
+                CcRecipients                = a.CcRecipients,
+                ReplyTo                     = a.ReplyTo,
+                AttachmentTemplateIds       = a.AttachmentTemplateIds.ToList(),
+                AttachExistingDocumentTypes = a.AttachExistingDocumentTypes.ToList(),
+                SendMode                    = a.SendMode,
+                SendDateFormula             = a.SendDateFormula,
+                OnlyIfPolicyActive          = a.OnlyIfPolicyActive,
+            }).ToList(),
         Steps            = t.Steps
             .Where(s => !s.IsDeleted)
             .OrderBy(s => s.StepOrder)

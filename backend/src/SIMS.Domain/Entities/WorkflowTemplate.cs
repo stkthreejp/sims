@@ -12,4 +12,5 @@ public class WorkflowTemplate : BaseEntity
 
     public SystemEvent TriggerEvent { get; set; } = null!;
     public ICollection<WorkflowStep> Steps { get; set; } = new List<WorkflowStep>();
+    public ICollection<WorkflowEmailAction> EmailActions { get; set; } = new List<WorkflowEmailAction>();
 }

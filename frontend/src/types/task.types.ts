@@ -85,11 +85,67 @@ export interface WorkflowTemplateListItem {
   triggerEventName: string
   entityType: TaskEntityType
   stepCount: number
+  emailActionCount?: number
   createdAt: string
 }
 
 export interface WorkflowTemplate extends WorkflowTemplateListItem {
   steps: WorkflowStep[]
+  emailActions: WorkflowEmailAction[]
+}
+
+export type WorkflowEmailSendMode = 'Draft' | 'Automatic'
+
+export interface WorkflowEmailAction {
+  id?: string
+  name: string
+  stepOrder: number
+  isActive: boolean
+  triggerCondition?: string | null
+  emailTemplateId: string
+  emailTemplateName?: string
+  purpose: string
+  toRecipients: string
+  ccRecipients?: string | null
+  replyTo?: string | null
+  attachmentTemplateIds: string[]
+  attachExistingDocumentTypes: string[]
+  sendMode: WorkflowEmailSendMode
+  sendDateFormula?: string | null
+  onlyIfPolicyActive: boolean
+}
+
+export type AutomatedEmailStatus =
+  | 'Pending'
+  | 'Processing'
+  | 'DraftCreated'
+  | 'Sent'
+  | 'Skipped'
+  | 'Failed'
+  | 'Cancelled'
+
+export interface AutomatedEmail {
+  id: string
+  workflowEmailActionId: string
+  actionName: string
+  workflowTemplateName: string
+  sendMode: WorkflowEmailSendMode
+  eventName: string
+  entityType: TaskEntityType
+  entityId: string
+  policyId: string | null
+  policyNumber: string | null
+  policyTransactionId: string | null
+  dueAt: string
+  status: AutomatedEmailStatus
+  attempts: number
+  processedAt: string | null
+  note: string | null
+  outboundCommunicationId: string | null
+  communicationStatus: string | null
+  subject: string | null
+  toAddress: string | null
+  createdAt: string
 }
 
 export interface HolidayCalendar {

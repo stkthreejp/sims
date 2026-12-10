@@ -4,6 +4,7 @@ using SIMS.Application.Interfaces.Services;
 using SIMS.Application.Security;
 using SIMS.Application.Services;
 using SIMS.Domain.Entities;
+using SIMS.Domain.Enums;
 using SIMS.Infrastructure.Data;
 using SIMS.Infrastructure.Services;
 using SIMS.Infrastructure.Workers;
@@ -124,6 +125,7 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<ITaskInstanceService, TaskInstanceService>();
         services.AddScoped<ITaskNotificationService, TaskNotificationService>();
         services.AddScoped<IWorkflowTemplateService, WorkflowTemplateService>();
+        services.AddScoped<IAutomatedEmailService, AutomatedEmailService>();
         services.AddScoped<ISystemEventService, SystemEventService>();
         services.AddScoped<IHolidayCalendarService, HolidayCalendarService>();
         services.AddScoped<IEscalationRuleService, EscalationRuleService>();
@@ -225,6 +227,7 @@ public static class InfrastructureServiceExtensions
         services.AddHostedService<ShadowRateDailyReportWorker>();
         services.AddHostedService<FmcsaScheduledJobsWorker>();
         services.AddHostedService<IntakeWorker>();
+        services.AddHostedService<AutomatedEmailWorker>();
 
         return services;
     }
@@ -324,6 +327,8 @@ public static class InfrastructureServiceExtensions
         }
         await db.SaveChangesAsync();
 
+        await SeedStandardInvoiceTemplateAsync(db);
+
         await SeedLegalRequirementSectionsAsync(db);
         await SeedLegalTrackedSourcesAsync(db);
         await SeedComplianceDocumentsAsync(db);
@@ -352,6 +357,35 @@ public static class InfrastructureServiceExtensions
                 throw new InvalidOperationException("Admin bootstrap role assignment failed: " +
                     string.Join(", ", roleResult.Errors.Select(e => e.Description)));
         }
+    }
+
+    /// <summary>
+    /// Adds the starter printable invoice to the Doc Library once (never re-added if an admin
+    /// deletes or renames it). Needs an admin user to own it, so it waits until one exists.
+    /// </summary>
+    private static async Task SeedStandardInvoiceTemplateAsync(ApplicationDbContext db)
+    {
+        if (await db.DocumentTemplates.IgnoreQueryFilters().AnyAsync(t => t.Name == InvoiceMergeData.StandardInvoiceTemplateName))
+            return;
+
+        var adminRoleId = await db.Roles.Where(r => r.Name == "Admin").Select(r => (Guid?)r.Id).FirstOrDefaultAsync();
+        var ownerId = adminRoleId == null
+            ? null
+            : await db.UserRoles.Where(ur => ur.RoleId == adminRoleId.Value).Select(ur => (Guid?)ur.UserId).FirstOrDefaultAsync();
+        if (ownerId == null)
+            return;
+
+        db.DocumentTemplates.Add(new DocumentTemplate
+        {
+            Name = InvoiceMergeData.StandardInvoiceTemplateName,
+            Description = "Printable invoice for a policy transaction (premium, fees and taxes, agent commission, net due). Attach it to workflow emails or generate it from a transaction.",
+            EntityType = TemplateEntityType.Policy,
+            Kind = DocumentTemplateKind.Document,
+            HtmlContent = InvoiceMergeData.StandardInvoiceHtml,
+            IsActive = true,
+            CreatedById = ownerId.Value,
+        });
+        await db.SaveChangesAsync();
     }
 
     private static async Task SeedLegalRequirementSectionsAsync(ApplicationDbContext db)
