@@ -629,6 +629,11 @@ public class PolicyService : IPolicyService
 
     private static (string Status, string? Message) GetFormReadiness(PolicyFormTemplate template)
     {
+        // Forms authored in the Document Library render from their HTML template at assembly
+        // (PolicyAssemblyService.PrepareFormPdfAsync), so they need no uploaded file.
+        if (template.DocumentTemplateId.HasValue)
+            return ("Ready", null);
+
         if (string.IsNullOrWhiteSpace(template.StoragePath) || string.IsNullOrWhiteSpace(template.FileName))
             return ("Blocked", "No file has been uploaded for this form.");
 
