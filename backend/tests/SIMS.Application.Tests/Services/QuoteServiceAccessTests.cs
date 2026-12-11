@@ -472,6 +472,9 @@ public class QuoteServiceAccessTests
 
         public Task<PolicyVersion> CreateVersionAsync(Policy policy, PolicyTransaction transaction, PolicyVersion? priorVersion, Guid userId, CancellationToken ct = default)
             => throw new NotSupportedException();
+
+        public Task<PolicyVersion> CreateVersionAsync(Policy policy, PolicyTransaction transaction, PolicyVersion? priorVersion, Guid userId, Guid? ratingSnapshotId, decimal? annualPremium, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class NoOpUnderwritingClearanceService : IUnderwritingClearanceService

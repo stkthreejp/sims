@@ -109,6 +109,33 @@ public class PoliciesController : ControllerBase
 
     // --- Endorsements ---
 
+    /// <summary>Starts an endorsement draft: a working copy of the policy's current state to edit and re-rate.</summary>
+    [HttpPost("{id:guid}/endorsements/draft")]
+    [Authorize(Policy = AppPermissions.PoliciesEndorse)]
+    public async Task<IActionResult> StartEndorsementDraft(Guid id, [FromBody] StartEndorsementDraftDto dto)
+    {
+        var result = await _policies.StartEndorsementDraftAsync(id, dto, CurrentAccess);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
+    [HttpGet("{id:guid}/endorsements/{txnId:guid}/preview")]
+    [Authorize(Policy = AppPermissions.PoliciesEndorse)]
+    public async Task<IActionResult> GetEndorsementPreview(Guid id, Guid txnId)
+    {
+        var result = await _policies.GetEndorsementPreviewAsync(id, txnId, CurrentAccess);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
+    [HttpPost("{id:guid}/endorsements/{txnId:guid}/discard")]
+    [Authorize(Policy = AppPermissions.PoliciesEndorse)]
+    public async Task<IActionResult> DiscardEndorsementDraft(Guid id, Guid txnId)
+    {
+        var result = await _policies.DiscardEndorsementDraftAsync(id, txnId, CurrentAccess);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
     [HttpPost("{id:guid}/endorsements")]
     [Authorize(Policy = AppPermissions.PoliciesEndorse)]
     public async Task<IActionResult> AddEndorsement(Guid id, [FromBody] CreateEndorsementDto dto)

@@ -312,7 +312,7 @@ These are small but real items that the engine isn't truly "done" without.
 - UI flag on the renewal screen: "Using rates effective {date}, version v{N}".
 
 ### 7E — Endorsement rating logic
-**Status:** Still open. The default recommendation is bound-policy-version rates plus pro-rata calculation for mid-term changes.
+**Status:** Built 2026-12-11 (endorsement drafts). Endorse → "Change coverage and re-rate" copies the current policy state (submission exposures, GL/IM coverages, additional interests, forms, bound quote) into a hidden draft submission + quote (`Submission.EndorsingPolicyId`, `PolicyTransaction.EndorsementQuoteId`). Staff edit the draft on the normal submission/quote screens and re-rate it for the full term. `GET /policies/{id}/endorsements/{txnId}/preview` diffs the draft against the policy and prices it: (new annual − current annual) × remaining days ÷ term days, rounded to whole dollars, with an override (reason required) for flat/minimum charges. Issue copies the draft onto the live submission, writes a new `PolicyVersion` (with `AnnualPremium` and the draft's rating snapshot), invoices the change and generates the endorsement document from a Doc Library template (`Endorsement.*` merge fields + `{{#EndorsementChanges}}` block). Return premium still blocked until WS11. Manual premium-only endorsements remain available.
 
 - Mid-term equipment add: a re-rate against the **bound** version of the policy, producing a new snapshot tagged as endorsement-only.
 - New `QuoteRatingSnapshot` field: `IsEndorsement bool`, `EndorsementOf Guid?` pointing at the prior snapshot.

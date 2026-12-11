@@ -36,8 +36,18 @@ public class PolicyVersionService : IPolicyVersionService
         PolicyVersion? priorVersion,
         Guid userId,
         CancellationToken ct = default)
+        => await CreateVersionAsync(policy, transaction, priorVersion, userId, null, null, ct);
+
+    public async Task<PolicyVersion> CreateVersionAsync(
+        Policy policy,
+        PolicyTransaction transaction,
+        PolicyVersion? priorVersion,
+        Guid userId,
+        Guid? ratingSnapshotId,
+        decimal? annualPremium,
+        CancellationToken ct = default)
     {
-        var version = await CreatePolicyVersionAsync(policy, transaction.Id, priorVersion, userId, ct);
+        var version = await CreatePolicyVersionAsync(policy, transaction.Id, priorVersion, userId, ct, ratingSnapshotId, annualPremium);
         transaction.PriorPolicyVersionId = priorVersion?.Id;
         transaction.ResultingPolicyVersionId = version.Id;
         transaction.UpdatedAt = DateTime.UtcNow;
@@ -50,10 +60,17 @@ public class PolicyVersionService : IPolicyVersionService
         Guid? transactionId,
         PolicyVersion? priorVersion,
         Guid userId,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? ratingSnapshotIdOverride = null,
+        decimal? annualPremiumOverride = null)
     {
         var nextVersionNumber = priorVersion?.VersionNumber + 1 ?? 1;
-        var ratingSnapshotId = await GetRatingSnapshotIdAsync(policy.BoundQuoteId, ct);
+        var ratingSnapshotId = ratingSnapshotIdOverride
+            ?? priorVersion?.RatingSnapshotId
+            ?? await GetRatingSnapshotIdAsync(policy.BoundQuoteId, ct);
+        var annualPremium = annualPremiumOverride
+            ?? priorVersion?.AnnualPremium
+            ?? policy.PremiumAmount;
         var version = new PolicyVersion
         {
             PolicyId = policy.Id,
@@ -64,10 +81,11 @@ public class PolicyVersionService : IPolicyVersionService
             ExpirationDate = policy.ExpirationDate,
             Status = policy.Status,
             PremiumAmount = policy.PremiumAmount,
+            AnnualPremium = annualPremium,
             TaxesAndFees = policy.TaxesAndFees,
             TotalPremium = policy.TotalPremium,
             CoverageSnapshotJson = await BuildCoverageSnapshotJsonAsync(policy, ct),
-            ExposureSnapshotJson = await BuildExposureSnapshotJsonAsync(policy, ct),
+            ExposureSnapshotJson = await BuildExposureSnapshotJsonAsync(policy.SubmissionId, policy.BoundQuoteId, ct),
             RatingSnapshotId = ratingSnapshotId,
             CreatedById = userId,
         };
@@ -115,9 +133,8 @@ public class PolicyVersionService : IPolicyVersionService
         }, SnapshotJsonOptions);
     }
 
-    private async Task<string> BuildExposureSnapshotJsonAsync(Policy policy, CancellationToken ct)
+    public async Task<string> BuildExposureSnapshotJsonAsync(Guid submissionId, Guid quoteId, CancellationToken ct = default)
     {
-        var submissionId = policy.SubmissionId;
         var locations = await _db.Set<SubmissionLocation>()
             .Where(l => l.SubmissionId == submissionId && !l.IsDeleted)
             .OrderBy(l => l.LocationNumber)
@@ -126,7 +143,11 @@ public class PolicyVersionService : IPolicyVersionService
                 l.Id,
                 l.LocationNumber,
                 l.Address,
+                l.City,
+                l.State,
+                l.County,
                 l.ZipCode,
+                l.IsPrimary,
             })
             .ToListAsync(ct);
 
@@ -231,7 +252,7 @@ public class PolicyVersionService : IPolicyVersionService
             .ToListAsync(ct);
 
         var policyForms = await _db.Set<QuotePolicyFormSelection>()
-            .Where(f => f.QuoteId == policy.BoundQuoteId && f.IsIncluded && !f.IsDeleted)
+            .Where(f => f.QuoteId == quoteId && f.IsIncluded && !f.IsDeleted)
             .OrderBy(f => f.SequenceOrder)
             .Select(f => new
             {
@@ -247,6 +268,53 @@ public class PolicyVersionService : IPolicyVersionService
             })
             .ToListAsync(ct);
 
+        var glClassifications = await _db.Set<SubmissionGLClassification>()
+            .Where(c => c.SubmissionId == submissionId && !c.IsDeleted)
+            .OrderBy(c => c.LocationNumber).ThenBy(c => c.ClassCode)
+            .Select(c => new
+            {
+                c.Id,
+                c.LocationNumber,
+                c.ClassCode,
+                c.Description,
+                c.PremiumBasis,
+                c.Exposure,
+            })
+            .ToListAsync(ct);
+
+        var glCoverages = await _db.Set<SubmissionGLCoverages>()
+            .Where(c => c.SubmissionId == submissionId && !c.IsDeleted)
+            .Select(c => new
+            {
+                c.GeneralAggregate,
+                c.ProductsCompletedOps,
+                c.EachOccurrence,
+                c.PersonalAndAdvInjury,
+                c.DamageToRentedPremises,
+                c.MedicalExpense,
+                c.TotalSubcontractorCost,
+                c.AiIndividualCount,
+                c.AiBlanket,
+                c.WosIndividualCount,
+                c.WosBlanket,
+                c.PrimaryNonContributory,
+                c.IncludeTria,
+                c.LoggingLumberingLimit,
+            })
+            .FirstOrDefaultAsync(ct);
+
+        var imCoverages = await _db.Set<SubmissionIMCoverages>()
+            .Where(c => c.SubmissionId == submissionId && !c.IsDeleted)
+            .Select(c => new
+            {
+                c.ScheduledEquipmentTotalLimit,
+                c.UnscheduledEquipmentLimit,
+                c.MaximumValueAnyOneItem,
+                c.Deductible,
+                c.CoinsurancePercentage,
+            })
+            .FirstOrDefaultAsync(ct);
+
         return JsonSerializer.Serialize(new
         {
             LocationCount = locations.Count,
@@ -256,7 +324,11 @@ public class PolicyVersionService : IPolicyVersionService
             AdditionalInterestCount = additionalInterests.Count,
             BlanketAdditionalInterestCount = blanketAdditionalInterests.Count,
             IncludedFormCount = policyForms.Count,
+            GLClassificationCount = glClassifications.Count,
             Locations = locations,
+            GLClassifications = glClassifications,
+            GLCoverages = glCoverages,
+            IMCoverages = imCoverages,
             Drivers = drivers,
             Vehicles = vehicles,
             Equipment = equipment,
