@@ -283,9 +283,9 @@ internal sealed class EndorsementDraftWorkflow
         changes.AddRange(await DiffCollectionAsync<SubmissionGLClassification>(current, draft, "GL classification",
             c => $"Loc {c.LocationNumber} · {c.ClassCode ?? "(no code)"}"));
         changes.AddRange(await DiffCollectionAsync<SubmissionAdditionalInterest>(current, draft, "Additional interest",
-            i => $"{i.Name.Trim()} ({i.LineOfBusiness})"));
+            i => $"{i.Name.Trim()} ({Humanize(i.LineOfBusiness.ToString())})"));
         changes.AddRange(await DiffCollectionAsync<SubmissionAdditionalInterestBlanket>(current, draft, "Blanket additional interest",
-            b => b.LineOfBusiness.ToString()));
+            b => Humanize(b.LineOfBusiness.ToString())));
         changes.AddRange(await DiffCollectionAsync<SubmissionVehicle>(current, draft, "Vehicle",
             v => string.IsNullOrWhiteSpace(v.Vin) ? $"Unit {v.UnitNumber}" : $"VIN {v.Vin}"));
         changes.AddRange(await DiffCollectionAsync<SubmissionDriver>(current, draft, "Driver",

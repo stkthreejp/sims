@@ -555,6 +555,28 @@ public class DocumentGenerationService : IDocumentGenerationService
         d["Endorsement.ProRataFactor"] = Math.Round((decimal)remainingDays / termDays, 4).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture);
         d["Endorsement.DaysRemaining"] = remainingDays;
         d["Endorsement.VersionNumber"] = resulting?.VersionNumber;
+        // Policy change number: this endorsement's position among the policy's issued/in-progress endorsements.
+        var endorsementNumbers = await Db.Set<PolicyTransaction>().AsNoTracking()
+            .Where(t => t.PolicyId == transaction.PolicyId
+                && t.TransactionType == TransactionType.Endorsement
+                && !t.IsDeleted
+                && t.Status != PolicyTransactionStatus.Withdrawn
+                && t.Status != PolicyTransactionStatus.Voided
+                && t.Status != PolicyTransactionStatus.Declined)
+            .OrderBy(t => t.CreatedAt)
+            .Select(t => t.Id)
+            .ToListAsync();
+        var sequence = endorsementNumbers.IndexOf(transaction.Id) + 1;
+        d["Endorsement.Sequence"] = sequence > 0 ? sequence : endorsementNumbers.Count + 1;
+        d["Endorsement.CoverageParts"] = policy.LineOfBusiness switch
+        {
+            PolicyLineOfBusiness.GeneralLiability => "Commercial General Liability Coverage Part",
+            PolicyLineOfBusiness.InlandMarine => "Commercial Inland Marine Coverage Part",
+            PolicyLineOfBusiness.AutoLiability => "Commercial Auto Coverage Part",
+            PolicyLineOfBusiness.AutoPhysicalDamage => "Commercial Auto Coverage Part - Physical Damage",
+            PolicyLineOfBusiness.CommercialAuto => "Commercial Auto Coverage Part",
+            _ => System.Text.RegularExpressions.Regex.Replace(policy.LineOfBusiness.ToString(), "(?<=[a-z])(?=[A-Z])", " ") + " Coverage Part",
+        };
 
         var changes = new List<EndorsementChangeRow>();
         if (!string.IsNullOrWhiteSpace(transaction.EndorsementChangesJson))
@@ -563,8 +585,10 @@ public class DocumentGenerationService : IDocumentGenerationService
             catch (JsonException) { changes = []; }
         }
 
-        string Details(EndorsementChangeRow c) => string.Join("; ", (c.Fields ?? []).Select(f =>
-            c.ChangeType == "Changed" ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}" : $"{f.Field}: {f.After ?? f.Before}"));
+        // Added/removed rows list only the values that say something (skip No / 0 flags).
+        string Details(EndorsementChangeRow c) => string.Join("; ", (c.Fields ?? [])
+            .Where(f => c.ChangeType == "Changed" || ((f.After ?? f.Before) is { } v && v != "No" && v != "0"))
+            .Select(f => c.ChangeType == "Changed" ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}" : $"{f.Field}: {f.After ?? f.Before}"));
 
         data.RepeatingValues["EndorsementChanges"] = changes
             .Select(c => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
