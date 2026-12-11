@@ -1,9 +1,14 @@
+using SIMS.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace SIMS.Infrastructure.Migrations
 {
+    [DbContext(typeof(ApplicationDbContext))]
+    [Migration("20260608000000_Accounting_InvoiceReceiptSequences")]
     public partial class Accounting_InvoiceReceiptSequences : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder)
