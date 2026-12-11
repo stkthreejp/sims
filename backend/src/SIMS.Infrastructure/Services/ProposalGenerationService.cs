@@ -31,6 +31,7 @@ public class ProposalGenerationService : IProposalGenerationService
     private readonly IProposalDocumentConfigurationService _proposalDocuments;
     private readonly IDocumentMergeService _merge;
     private readonly IFeeCalculationService? _feeCalculation;
+    private readonly IClaimsHandlerService? _claimsHandlers;
     private readonly string? _mailboxAddress;
 
     public ProposalGenerationService(
@@ -41,7 +42,8 @@ public class ProposalGenerationService : IProposalGenerationService
         IProposalDocumentConfigurationService proposalDocuments,
         IDocumentMergeService merge,
         IConfiguration config,
-        IFeeCalculationService? feeCalculation = null)
+        IFeeCalculationService? feeCalculation = null,
+        IClaimsHandlerService? claimsHandlers = null)
     {
         _db = db;
         _attachments = attachments;
@@ -50,6 +52,7 @@ public class ProposalGenerationService : IProposalGenerationService
         _proposalDocuments = proposalDocuments;
         _merge = merge;
         _feeCalculation = feeCalculation;
+        _claimsHandlers = claimsHandlers;
         _mailboxAddress = config["GraphApi:MailboxAddress"];
     }
 
@@ -105,6 +108,10 @@ public class ProposalGenerationService : IProposalGenerationService
         var feeLines = await CalculateFeesAsync(quote);
         var umr = await ResolveLondonUmrAsync(quote);
         var data = ProposalMergeData.Build(quote, snapshot, feeLines, forms, umr, DateOnly.FromDateTime(DateTime.Today));
+        var claimsHandler = _claimsHandlers is null
+            ? null
+            : await _claimsHandlers.ResolveAsync(quote.ProgramId, quote.CarrierId, quote.LineOfBusiness, selection.Value!.State, quote.EffectiveDate);
+        ProposalMergeData.AddClaimsHandler(data, claimsHandler);
 
         return await BuildHtmlAsync(selection.Value, data);
     }

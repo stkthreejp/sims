@@ -3131,6 +3131,150 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("claim_valuations", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.ClaimsHandler", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AddressLine1")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AddressLine2")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("Fax")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ReportingInstructions")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("TollFreePhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("ZipCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name", "IsDeleted");
+
+                    b.ToTable("claims_handlers", (string)null);
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.ClaimsHandlerAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CarrierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClaimsHandlerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("EffectiveDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExpirationDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("LineOfBusiness")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("ProgramConfigurationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarrierId");
+
+                    b.HasIndex("ClaimsHandlerId");
+
+                    b.HasIndex("ProgramConfigurationId", "CarrierId", "LineOfBusiness", "State", "IsDeleted")
+                        .HasDatabaseName("ix_claims_handler_assignment_scope");
+
+                    b.ToTable("claims_handler_assignments", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.CompanyLicense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11810,6 +11954,31 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("Claim");
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.ClaimsHandlerAssignment", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.Carrier", "Carrier")
+                        .WithMany()
+                        .HasForeignKey("CarrierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SIMS.Domain.Entities.ClaimsHandler", "ClaimsHandler")
+                        .WithMany("Assignments")
+                        .HasForeignKey("ClaimsHandlerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SIMS.Domain.Entities.ProgramConfiguration", "ProgramConfiguration")
+                        .WithMany()
+                        .HasForeignKey("ProgramConfigurationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Carrier");
+
+                    b.Navigation("ClaimsHandler");
+
+                    b.Navigation("ProgramConfiguration");
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.ComplianceAttestationCampaign", b =>
                 {
                     b.HasOne("SIMS.Domain.Entities.User", "CreatedBy")
@@ -13782,6 +13951,11 @@ namespace SIMS.Infrastructure.Migrations
             modelBuilder.Entity("SIMS.Domain.Entities.ClaimImportBatch", b =>
                 {
                     b.Navigation("Claims");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.ClaimsHandler", b =>
+                {
+                    b.Navigation("Assignments");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.ComplianceAttestationCampaign", b =>

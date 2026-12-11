@@ -456,6 +456,53 @@ public static class ProposalMergeData
         return string.Join(", ", types);
     }
 
+    public const string ClaimsFallbackName = "To be confirmed at binding";
+    public const string ClaimsFallbackContact = "Provided with policy";
+
+    /// <summary>
+    /// Claims.* fields from the claims handler (TPA) assigned to the quote's program / carrier /
+    /// line. The *Display fields fall back to neutral wording when no handler or detail is set,
+    /// so a template never prints an empty claims box.
+    /// </summary>
+    public static void AddClaimsHandler(DocumentMergeData data, ClaimsHandler? handler)
+    {
+        var d = data.Values;
+        string Text(string? value) => value?.Trim() ?? string.Empty;
+        string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        var cityStateZip = handler is null ? string.Empty : JoinCityStateZip(handler.City, handler.State, handler.ZipCode) ?? string.Empty;
+        var street = handler is null
+            ? null
+            : Blank(string.Join(", ", new[] { handler.AddressLine1, handler.AddressLine2 }.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!.Trim())));
+
+        d["Claims.HandlerName"] = handler?.Name ?? ClaimsFallbackName;
+        d["Claims.ContactName"] = Text(handler?.ContactName);
+        d["Claims.Phone"] = Text(handler?.Phone);
+        d["Claims.TollFreePhone"] = Text(handler?.TollFreePhone);
+        d["Claims.Fax"] = Text(handler?.Fax);
+        d["Claims.Email"] = Text(handler?.Email);
+        d["Claims.Website"] = Text(handler?.Website);
+        d["Claims.AddressLine1"] = Text(handler?.AddressLine1);
+        d["Claims.AddressLine2"] = Text(handler?.AddressLine2);
+        d["Claims.City"] = Text(handler?.City);
+        d["Claims.State"] = Text(handler?.State);
+        d["Claims.ZipCode"] = Text(handler?.ZipCode);
+        d["Claims.CityStateZip"] = cityStateZip;
+        d["Claims.ReportingInstructions"] = Text(handler?.ReportingInstructions);
+        d["Claims.PhoneDisplay"] = Blank(handler?.Phone) ?? Blank(handler?.TollFreePhone) ?? ClaimsFallbackContact;
+        d["Claims.EmailDisplay"] = Blank(handler?.Email) ?? ClaimsFallbackContact;
+        if (street is null && cityStateZip.Length == 0)
+        {
+            d["Claims.AddressDisplay1"] = "Reporting details are issued";
+            d["Claims.AddressDisplay2"] = "with the policy documents";
+        }
+        else
+        {
+            d["Claims.AddressDisplay1"] = street ?? cityStateZip;
+            d["Claims.AddressDisplay2"] = street is null ? string.Empty : cityStateZip;
+        }
+    }
+
     public static string LineOfBusinessLabel(PolicyLineOfBusiness lob) => lob switch
     {
         PolicyLineOfBusiness.GeneralLiability => "General Liability",

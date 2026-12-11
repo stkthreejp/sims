@@ -8,6 +8,7 @@ import { programConfigurationsApi } from '@/api/programConfigurations.api'
 import { policiesApi } from '@/api/policies.api'
 import { documentTemplatesApi } from '@/api/documentTemplates.api'
 import { proposalDocumentsApi } from '@/api/proposalDocuments.api'
+import { ClaimsHandlersPanel } from './ClaimsHandlersPanel'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Tabs, tabPanelProps } from '@/components/common/Tabs'
 import { Drawer } from '@/components/common/Drawer'
@@ -19,7 +20,7 @@ import type { DocumentTag, PolicyFormFieldMappingUpsert, PolicyFormTemplate, Pol
 import type { ProposalDocumentConfiguration, ProposalDocumentConfigurationUpsert, ProposalDocumentRole } from '@/types/proposalDocument.types'
 
 const FORM_TYPES: PolicyFormType[] = ['Mandatory', 'Conditional', 'AdHoc']
-type PolicyFormsTab = 'library' | 'packages' | 'proposals' | 'tags'
+type PolicyFormsTab = 'library' | 'packages' | 'proposals' | 'claims' | 'tags'
 const PROPOSAL_DOCUMENT_ROLE_LABELS: Record<ProposalDocumentRole, string> = {
   Proposal: 'Proposal',
   StateNotice: 'State notice',
@@ -732,6 +733,7 @@ export function PolicyFormsAdminPage() {
           { id: 'library', label: 'Form Library', count: templates.length },
           { id: 'packages', label: 'Packages', count: packages.length },
           { id: 'proposals', label: 'Proposal Documents', count: proposalDocuments.length },
+          { id: 'claims', label: 'Claims Handlers' },
           { id: 'tags', label: 'Approved Tags', count: tags.length },
         ]}
       />
@@ -1015,6 +1017,12 @@ export function PolicyFormsAdminPage() {
             </div>
           </div>
         </section>
+      </div>
+      )}
+
+      {activeTab === 'claims' && (
+      <div {...tabPanelProps('claims')}>
+        <ClaimsHandlersPanel programs={programs} carriers={carriers} />
       </div>
       )}
 
