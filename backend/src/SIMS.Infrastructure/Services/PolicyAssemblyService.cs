@@ -31,11 +31,16 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         _htmlToPdf = htmlToPdf;
     }
 
-    public async Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null)
+    public async Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null, DateOnly? issuedDate = null)
     {
         var policy = await LoadPolicyForAssemblyAsync(policyId);
         if (policy == null)
             return Result<GeneratedDocumentDto>.Failure("NOT_FOUND", "Policy not found.");
+
+        // Issue assembles the packet before it saves the issue date, so the caller passes the date in
+        // for the forms that print it (e.g. NMA2868 "Dated"). The policy is loaded untracked, so this isn't saved.
+        if (issuedDate.HasValue)
+            policy.IssuedDate = issuedDate;
 
         var forms = await LoadIncludedFormsAsync(policy.BoundQuoteId);
         if (forms.Count == 0)
