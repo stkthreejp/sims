@@ -280,19 +280,24 @@ internal sealed class EndorsementDraftWorkflow
         var changes = new List<EndorsementChangeDto>();
 
         changes.AddRange(await DiffCollectionAsync<SubmissionLocation>(current, draft, "Location",
-            l => $"Location {l.LocationNumber}"));
+            l => $"Location {l.LocationNumber}", DescribeLocation));
         changes.AddRange(await DiffCollectionAsync<SubmissionGLClassification>(current, draft, "GL classification",
-            c => $"Loc {c.LocationNumber} · {c.ClassCode ?? "(no code)"}"));
+            c => $"Loc {c.LocationNumber} · {c.ClassCode ?? "(no code)"}", DescribeClassification));
         changes.AddRange(await DiffCollectionAsync<SubmissionAdditionalInterest>(current, draft, "Additional interest",
-            i => $"{i.Name.Trim()} ({Humanize(i.LineOfBusiness.ToString())})"));
+            i => $"{i.Name.Trim()} ({Humanize(i.LineOfBusiness.ToString())})", DescribeInterest));
         changes.AddRange(await DiffCollectionAsync<SubmissionAdditionalInterestBlanket>(current, draft, "Blanket additional interest",
-            b => Humanize(b.LineOfBusiness.ToString())));
+            b => Humanize(b.LineOfBusiness.ToString()), DescribeBlanket));
         changes.AddRange(await DiffCollectionAsync<SubmissionVehicle>(current, draft, "Vehicle",
-            v => string.IsNullOrWhiteSpace(v.Vin) ? $"Unit {v.UnitNumber}" : $"VIN {v.Vin}"));
+            v => string.IsNullOrWhiteSpace(v.Vin) ? $"Unit {v.UnitNumber}" : $"VIN {v.Vin}",
+            v => JoinParts($"{v.Year} {v.Make} {v.Model}".Trim(), string.IsNullOrWhiteSpace(v.Vin) ? null : $"VIN {v.Vin}")));
         changes.AddRange(await DiffCollectionAsync<SubmissionDriver>(current, draft, "Driver",
-            d => string.IsNullOrWhiteSpace(d.LicenseNumber) ? d.Name : $"{d.Name} ({d.LicenseNumber})"));
+            d => string.IsNullOrWhiteSpace(d.LicenseNumber) ? d.Name : $"{d.Name} ({d.LicenseNumber})",
+            d => JoinParts(d.Name, string.IsNullOrWhiteSpace(d.LicenseNumber) ? null : $"license {d.LicenseNumber} {d.LicenseState}".Trim())));
         changes.AddRange(await DiffCollectionAsync<SubmissionEquipment>(current, draft, "Equipment",
-            e => string.IsNullOrWhiteSpace(e.SerialNumber) ? $"Item {e.ItemNumber}" : $"Serial {e.SerialNumber}"));
+            e => string.IsNullOrWhiteSpace(e.SerialNumber) ? $"Item {e.ItemNumber}" : $"Serial {e.SerialNumber}",
+            e => JoinParts($"{e.Year} {e.Make} {e.Model}".Trim(), e.Description,
+                string.IsNullOrWhiteSpace(e.SerialNumber) ? null : $"serial {e.SerialNumber}",
+                e.Value is decimal v ? $"value {v.ToString("C0", CultureInfo.GetCultureInfo("en-US"))}" : null)));
         changes.AddRange(await DiffCollectionAsync<SubmissionGLCoverages>(current, draft, "GL limits & options", _ => "General liability"));
         changes.AddRange(await DiffCollectionAsync<SubmissionIMCoverages>(current, draft, "IM coverage", _ => "Inland marine"));
 
@@ -331,9 +336,66 @@ internal sealed class EndorsementDraftWorkflow
         return changes;
     }
 
-    private async Task<List<EndorsementChangeDto>> DiffCollectionAsync<T>(
-        Guid currentSubmissionId, Guid draftSubmissionId, string category, Func<T, string> key) where T : BaseEntity
+    // ── Plain-language descriptions for added / removed rows (used on customer documents) ──
+
+    private static string? JoinParts(params string?[] parts)
+        => string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+
+    private static string? FormatAddress(string? line1, string? line2, string? city, string? state, string? zip)
+        => JoinParts(line1, line2, city, $"{state} {zip}".Trim());
+
+    private static string DescribeLocation(SubmissionLocation l)
+        => JoinParts(FormatAddress(l.Address, null, l.City, l.State, l.ZipCode), l.County == null ? null : $"{l.County} County") ?? "";
+
+    private static string DescribeClassification(SubmissionGLClassification c)
+        => JoinParts(
+            $"Class {c.ClassCode} {c.Description}".Trim(),
+            c.Exposure is decimal e ? $"{c.PremiumBasis} {e.ToString("N0", CultureInfo.GetCultureInfo("en-US"))}".Trim() : c.PremiumBasis) ?? "";
+
+    private static string DescribeInterest(SubmissionAdditionalInterest i)
     {
+        var roles = new List<string>();
+        if (i.AdditionalInsured) roles.Add("Additional Insured");
+        if (i.WaiverOfSubrogation) roles.Add("Waiver of Subrogation");
+        if (i.PrimaryNonContributory) roles.Add("Primary and Non-Contributory");
+        if (i.LossPayee) roles.Add("Loss Payee");
+        if (i.NamedInsured) roles.Add("Named Insured");
+        var appliesTo = i.AppliesToType == AdditionalInterestAppliesToType.ScheduledItems && !string.IsNullOrWhiteSpace(i.ScheduledItemNumbers)
+            ? $"scheduled items {i.ScheduledItemNumbers}"
+            : null;
+        return JoinParts(
+            roles.Count > 0 ? string.Join(" / ", roles) : null,
+            appliesTo,
+            FormatAddress(i.AddressLine1, i.AddressLine2, i.City, i.State, i.ZipCode)) ?? "";
+    }
+
+    private static string DescribeBlanket(SubmissionAdditionalInterestBlanket b)
+    {
+        var roles = new List<string>();
+        if (b.AdditionalInsured) roles.Add("Blanket Additional Insured");
+        if (b.WaiverOfSubrogation) roles.Add("Blanket Waiver of Subrogation");
+        if (b.PrimaryNonContributory) roles.Add("Blanket Primary and Non-Contributory");
+        return string.Join(" / ", roles);
+    }
+
+    private async Task<List<EndorsementChangeDto>> DiffCollectionAsync<T>(
+        Guid currentSubmissionId, Guid draftSubmissionId, string category, Func<T, string> key,
+        Func<T, string?>? describe = null) where T : BaseEntity
+    {
+        List<EndorsementFieldChangeDto> Describe(T row, bool added)
+        {
+            if (describe != null)
+            {
+                var text = describe(row);
+                return string.IsNullOrWhiteSpace(text)
+                    ? []
+                    : [added ? new EndorsementFieldChangeDto { Field = "Details", After = text } : new EndorsementFieldChangeDto { Field = "Details", Before = text }];
+            }
+            return ScalarValues(row).Where(v => !string.IsNullOrEmpty(v.Value) && v.Value != "No")
+                .Select(v => added ? new EndorsementFieldChangeDto { Field = v.Key, After = v.Value } : new EndorsementFieldChangeDto { Field = v.Key, Before = v.Value })
+                .ToList();
+        }
+
         var before = await LoadRowsAsync<T>(currentSubmissionId);
         var after = await LoadRowsAsync<T>(draftSubmissionId);
         var beforeByKey = KeyRows(before, key);
@@ -349,8 +411,7 @@ internal sealed class EndorsementDraftWorkflow
                     Category = category,
                     Item = k,
                     ChangeType = "Added",
-                    Fields = ScalarValues(row).Where(v => !string.IsNullOrEmpty(v.Value))
-                        .Select(v => new EndorsementFieldChangeDto { Field = v.Key, After = v.Value }).ToList(),
+                    Fields = Describe(row, added: true),
                 });
                 continue;
             }
@@ -365,8 +426,7 @@ internal sealed class EndorsementDraftWorkflow
                 Category = category,
                 Item = k,
                 ChangeType = "Removed",
-                Fields = ScalarValues(row).Where(v => !string.IsNullOrEmpty(v.Value))
-                    .Select(v => new EndorsementFieldChangeDto { Field = v.Key, Before = v.Value }).ToList(),
+                Fields = Describe(row, added: false),
             });
         }
         return changes;
@@ -400,7 +460,7 @@ internal sealed class EndorsementDraftWorkflow
         {
             if (MetaProperties.Contains(property.Name) || property.PropertyInfo == null)
                 continue;
-            values[Humanize(property.Name)] = FormatValue(property.PropertyInfo.GetValue(row));
+            values[FieldLabel(property.Name)] = FormatValue(property.PropertyInfo.GetValue(row));
         }
         return values;
     }
@@ -417,9 +477,35 @@ internal sealed class EndorsementDraftWorkflow
         return fields;
     }
 
+    private static readonly Dictionary<string, string> FieldLabels = new()
+    {
+        ["AppliesToType"] = "Applies to",
+        ["LineOfBusiness"] = "Line of business",
+        ["ScheduledItemNumbers"] = "Scheduled items",
+        ["PrimaryNonContributory"] = "Primary and non-contributory",
+        ["AiIndividualCount"] = "Additional insured count",
+        ["AiBlanket"] = "Blanket additional insured",
+        ["WosIndividualCount"] = "Waiver of subrogation count",
+        ["WosBlanket"] = "Blanket waiver of subrogation",
+        ["IncludeTria"] = "Terrorism (TRIA)",
+        ["PersonalAndAdvInjury"] = "Personal and advertising injury",
+        ["ProductsCompletedOps"] = "Products-completed operations aggregate",
+        ["Vin"] = "VIN",
+        ["Gvw"] = "GVW",
+    };
+
+    private static string FieldLabel(string propertyName)
+    {
+        if (FieldLabels.TryGetValue(propertyName, out var label))
+            return label;
+        var words = Humanize(propertyName);
+        return words.Length > 1 ? words[0] + words[1..].ToLowerInvariant() : words;
+    }
+
     private static string? FormatValue(object? value) => value switch
     {
         null => null,
+        Enum e => Humanize(e.ToString()),
         decimal d => d.ToString("0.##", CultureInfo.InvariantCulture),
         bool b => b ? "Yes" : "No",
         DateOnly d => d.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture),

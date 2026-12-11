@@ -649,6 +649,8 @@ public class PolicyLifecycleRegressionTests
         var invoice = await db.Set<Invoice>().SingleAsync();
         Assert.Equal(transaction.Id, invoice.PolicyTransactionId);
         Assert.Equal(version.Id, invoice.PolicyVersionId);
+        Assert.Single(await invoicing.GetInvoicesAsync(fixture.Policy.Id));
+        Assert.Empty(await invoicing.GetInvoicesAsync(Guid.NewGuid()));
     }
 
     [Fact]
@@ -2741,6 +2743,10 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("150000", exposure.After);
         var added = Assert.Single(preview.Changes, c => c.Category == "Additional interest");
         Assert.Equal("Added", added.ChangeType);
+        Assert.Equal("Georgia Pacific (General Liability)", added.Item);
+        var detail = Assert.Single(added.Fields);
+        Assert.Equal("Details", detail.Field);
+        Assert.Equal("Additional Insured", detail.After);
     }
 
     [Fact]
@@ -3426,6 +3432,9 @@ public class PolicyLifecycleRegressionTests
         }
 
         public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<InvoiceSummaryDto>>([]);
+
+        public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(Guid? policyId, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<InvoiceSummaryDto>>([]);
 
         public Task<Result<InvoiceDetailDto>> GetInvoiceAsync(long id, CancellationToken ct = default)

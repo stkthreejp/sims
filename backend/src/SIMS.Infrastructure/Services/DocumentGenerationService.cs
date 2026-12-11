@@ -588,7 +588,9 @@ public class DocumentGenerationService : IDocumentGenerationService
         // Added/removed rows list only the values that say something (skip No / 0 flags).
         string Details(EndorsementChangeRow c) => string.Join("; ", (c.Fields ?? [])
             .Where(f => c.ChangeType == "Changed" || ((f.After ?? f.Before) is { } v && v != "No" && v != "0"))
-            .Select(f => c.ChangeType == "Changed" ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}" : $"{f.Field}: {f.After ?? f.Before}"));
+            .Select(f => c.ChangeType == "Changed"
+                ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}"
+                : f.Field == "Details" ? (f.After ?? f.Before ?? "") : $"{f.Field}: {f.After ?? f.Before}"));
 
         data.RepeatingValues["EndorsementChanges"] = changes
             .Select(c => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)

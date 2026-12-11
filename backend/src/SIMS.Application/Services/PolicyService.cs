@@ -787,10 +787,10 @@ public class PolicyService : IPolicyService
             return Result<PolicyTransactionDto>.Failure(transitionResult.ErrorCode ?? "STATUS_TRANSITION_FAILED", transitionResult.ErrorMessage ?? "Endorsement status could not be updated.");
 
         txn.Policy.TotalPremium = txn.NewTotalPremium;
+        txn.Policy.PremiumAmount += txn.PremiumChange;
         PolicyVersion policyVersion;
         if (draftQuote != null && draftPreview != null)
         {
-            txn.Policy.PremiumAmount += txn.PremiumChange;
             await draftWorkflow.ApplyDraftAsync(txn.Policy, draftQuote);
             var draftSnapshotId = await draftWorkflow.GetLatestDraftSnapshotIdAsync(draftQuote.Id);
             policyVersion = await _policyVersions.CreateVersionAsync(
@@ -1973,7 +1973,8 @@ public class PolicyService : IPolicyService
     private static PolicyDto MapToDto(Policy p)
     {
         var quote = p.BoundQuote;
-        var premium = quote?.PremiumAmount ?? p.PremiumAmount;
+        // Written premium to date (bound premium plus issued endorsements), so commission follows endorsements.
+        var premium = p.PremiumAmount;
         var effectiveCarrier = quote?.EffectiveCarrierRate ?? 0;
         var effectiveSMM = quote?.EffectiveSMMRate ?? 0;
         var effectiveAgent = quote?.EffectiveAgentRate ?? 0;
