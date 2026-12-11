@@ -918,6 +918,9 @@ public class PolicyLifecycleRegressionTests
     {
         await using var db = CreateDb();
         var fixture = await SeedBoundPolicyAsync(db);
+        var boundQuote = await db.Set<Quote>().SingleAsync(q => q.Id == fixture.Policy.BoundQuoteId);
+        boundQuote.AgentCommissionRate = 0.10m;
+        await db.SaveChangesAsync();
         var invoicing = new RecordingInvoicingService();
         var policyService = CreatePolicyService(db, invoicing);
 
@@ -979,6 +982,9 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(PolicyStatus.Active, transactionDto.ResultingVersion.Status);
         Assert.Equal(1000m, transactionDto.PriorVersion.TotalPremium);
         Assert.Equal(1125m, transactionDto.ResultingVersion.TotalPremium);
+        // Commission follows the endorsed premium, not the original bound quote.
+        Assert.Equal(1025m, detailResult.Value.PremiumAmount);
+        Assert.Equal(102.50m, detailResult.Value.AgentCommissionAmount);
     }
 
     [Fact]
@@ -3425,7 +3431,7 @@ public class PolicyLifecycleRegressionTests
                 [])));
         }
 
-        public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(Guid? policyId = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<InvoiceSummaryDto>>([]);
 
         public Task<Result<InvoiceDetailDto>> GetInvoiceAsync(long id, CancellationToken ct = default)

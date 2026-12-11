@@ -17,8 +17,8 @@ public class InvoicesController : ControllerBase
     private Guid UserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     [HttpGet]
-    public async Task<IActionResult> GetInvoices(CancellationToken ct)
-        => Ok(await _svc.GetInvoicesAsync(ct));
+    public async Task<IActionResult> GetInvoices([FromQuery] Guid? policyId, CancellationToken ct)
+        => Ok(await _svc.GetInvoicesAsync(policyId, ct));
 
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetInvoice(long id, CancellationToken ct)

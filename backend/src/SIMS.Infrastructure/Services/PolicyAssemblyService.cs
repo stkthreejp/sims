@@ -299,6 +299,7 @@ public class PolicyAssemblyService : IPolicyAssemblyService
         {
             using var input = new MemoryStream(bytes);
             using var word = new WordDocument(input, formatType);
+            DocIoFontSubstitution.Apply(word);
             using var renderer = new DocIORenderer();
             using var pdf = renderer.ConvertToPDF(word);
             using var output = new MemoryStream();

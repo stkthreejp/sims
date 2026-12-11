@@ -216,6 +216,7 @@ public class DocumentGenerationService : IDocumentGenerationService
     {
         using var htmlStream = new MemoryStream(Encoding.UTF8.GetBytes(html));
         using var wordDoc = new WordDocument(htmlStream, FormatType.Html);
+        DocIoFontSubstitution.Apply(wordDoc);
         using var renderer = new DocIORenderer();
         using var pdfDoc = renderer.ConvertToPDF(wordDoc);
         using var pdfStream = new MemoryStream();
@@ -585,24 +586,91 @@ public class DocumentGenerationService : IDocumentGenerationService
             catch (JsonException) { changes = []; }
         }
 
-        // Added/removed rows list only the values that say something (skip No / 0 flags).
-        string Details(EndorsementChangeRow c) => string.Join("; ", (c.Fields ?? [])
-            .Where(f => c.ChangeType == "Changed" || ((f.After ?? f.Before) is { } v && v != "No" && v != "0"))
-            .Select(f => c.ChangeType == "Changed" ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}" : $"{f.Field}: {f.After ?? f.Before}"));
-
         data.RepeatingValues["EndorsementChanges"] = changes
             .Select(c => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Category"] = c.Category,
                 ["Item"] = c.Item,
                 ["ChangeType"] = c.ChangeType,
-                ["Details"] = Details(c),
+                ["Details"] = EndorsementChangeDetails(c),
             })
             .ToList();
         d["Endorsement.ChangeSummary"] = string.Join("\n", changes.Select(c => $"{c.ChangeType} {c.Category}: {c.Item}"));
         d["Endorsement.FormsAdded"] = string.Join(", ", changes.Where(c => c.Category == "Form" && c.ChangeType == "Added").Select(c => c.Item));
         d["Endorsement.FormsRemoved"] = string.Join(", ", changes.Where(c => c.Category == "Form" && c.ChangeType == "Removed").Select(c => c.Item));
     }
+
+    private static readonly (string Field, string Label)[] InterestRoles =
+    [
+        ("Additional Insured", "Additional Insured"),
+        ("Waiver Of Subrogation", "Waiver of Subrogation"),
+        ("Primary Non Contributory", "Primary and Non-Contributory"),
+        ("Loss Payee", "Loss Payee"),
+        ("Named Insured", "Named Insured"),
+    ];
+
+    // Fields already shown in the change's Item text, or internal-only.
+    private static readonly HashSet<string> HiddenDetailFields = new(StringComparer.OrdinalIgnoreCase)
+        { "Name", "Line Of Business", "Notes" };
+
+    /// <summary>
+    /// Customer-facing wording for one endorsement change row, e.g.
+    /// "Additional Insured (blanket)" rather than the raw field dump the compare screen shows.
+    /// </summary>
+    public static string EndorsementChangeDetails(string category, string changeType,
+        IReadOnlyList<(string Field, string? Before, string? After)> fields)
+    {
+        string? Value(string name)
+        {
+            foreach (var f in fields)
+                if (f.Field == name)
+                    return changeType == "Removed" ? f.Before : f.After;
+            return null;
+        }
+
+        if (category == "Additional interest" && changeType != "Changed")
+        {
+            var roles = InterestRoles.Where(r => Value(r.Field) == "Yes").Select(r => r.Label).ToList();
+            var appliesTo = Value("Applies To Type") switch
+            {
+                "ScheduledItems" => Value("Scheduled Item Numbers") is { } items ? $"scheduled items {items}" : "scheduled items",
+                "Blanket" => "blanket",
+                _ => null,
+            };
+            var address = string.Join(", ", new[]
+            {
+                Value("Address Line1"), Value("Address Line2"), Value("City"),
+                string.Join(" ", new[] { Value("State"), Value("Zip Code") }.Where(v => !string.IsNullOrWhiteSpace(v))),
+            }.Where(v => !string.IsNullOrWhiteSpace(v)));
+
+            var parts = new List<string>();
+            if (roles.Count > 0)
+                parts.Add(appliesTo == null ? string.Join(", ", roles) : $"{string.Join(", ", roles)} ({appliesTo})");
+            if (address.Length > 0)
+                parts.Add(address);
+            return string.Join("; ", parts);
+        }
+
+        if (changeType == "Changed")
+            return string.Join("; ", fields
+                .Where(f => !HiddenDetailFields.Contains(f.Field))
+                .Select(f => $"{f.Field}: {Words(f.Before) ?? "none"} to {Words(f.After) ?? "none"}"));
+
+        // Added/removed rows list only the values that say something (skip No / 0 flags); Yes flags read as their name.
+        return string.Join("; ", fields
+            .Where(f => !HiddenDetailFields.Contains(f.Field))
+            .Select(f => (f.Field, Value: f.After ?? f.Before))
+            .Where(f => f.Value is { } v && v != "No" && v != "0")
+            .Select(f => f.Value == "Yes" ? f.Field : $"{f.Field}: {Words(f.Value)}"));
+    }
+
+    private static string EndorsementChangeDetails(EndorsementChangeRow c)
+        => EndorsementChangeDetails(c.Category, c.ChangeType,
+            (c.Fields ?? []).Select(f => (f.Field, f.Before, f.After)).ToList());
+
+    // Enum values arrive as PascalCase ("GeneralLiability"); split them into words.
+    private static string? Words(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : Regex.Replace(value, "(?<=[a-z])(?=[A-Z])", " ");
 
     private sealed class EndorsementChangeRow
     {
