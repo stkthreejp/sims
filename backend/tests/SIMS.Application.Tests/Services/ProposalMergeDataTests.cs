@@ -102,7 +102,7 @@ public class ProposalMergeDataTests
 
         var row = Assert.Single(data.RepeatingValues["GLClassifications"]);
         Assert.Equal("1 Timber Rd, Forsyth, GA", row["Location"]);
-        Assert.Equal(29.63m, row["Rate"]);
+        Assert.Equal(37.038m, row["Rate"]); // net: 5,000 ÷ (4,000 ÷ 29.63) units
         Assert.Equal(4_400m, row["PremOpsPremium"]);
         Assert.Equal(600m, row["ProductsPremium"]);
         Assert.Equal(4_400m, data.Values["GL.PremOpsTotal"]);
@@ -120,12 +120,27 @@ public class ProposalMergeDataTests
         var data = ProposalMergeData.Build(BuildGlQuote(), snapshot, [], [], null, Today);
 
         var row = Assert.Single(data.RepeatingValues["GLClassifications"]);
-        Assert.Equal(29.63m * 0.85m, row["Rate"]);
+        Assert.Equal(31.482m, row["Rate"]);
         Assert.Equal(3_740m, row["PremOpsPremium"]);
         Assert.Equal(510m, row["ProductsPremium"]);
         Assert.Equal(4_250m, row["Premium"]);
         Assert.Equal(3_740m, data.Values["GL.PremOpsTotal"]);
         Assert.Equal(510m, data.Values["GL.ProductsTotal"]);
+    }
+
+    [Fact]
+    public void Build_PutsRoundingDifferenceOnLargestClassRow()
+    {
+        var quote = BuildGlQuote();
+        quote.PremiumAmount = 5_501m; // base premium 5,001 vs class rows 5,000
+
+        var data = ProposalMergeData.Build(quote, BuildSnapshot(), [], [], null, Today);
+
+        var row = Assert.Single(data.RepeatingValues["GLClassifications"]);
+        Assert.Equal(4_401m, row["PremOpsPremium"]);
+        Assert.Equal(5_001m, row["Premium"]);
+        Assert.Equal(4_401m, data.Values["GL.PremOpsTotal"]);
+        Assert.Equal(5_001m, data.Values["Proposal.BasePremium"]);
     }
 
     [Fact]
