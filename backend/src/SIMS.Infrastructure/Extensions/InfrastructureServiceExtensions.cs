@@ -99,7 +99,9 @@ public static class InfrastructureServiceExtensions
             services.AddScoped<IFileScanService, NoOpFileScanService>();
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IDocumentTemplateService, DocumentTemplateService>();
-        services.AddScoped<IDocumentGenerationService, DocumentGenerationService>();
+        services.AddScoped<DocumentGenerationService>();
+        services.AddScoped<IDocumentGenerationService>(sp => sp.GetRequiredService<DocumentGenerationService>());
+        services.AddScoped<ILossRunDocumentService>(sp => sp.GetRequiredService<DocumentGenerationService>());
         services.AddScoped<IDocumentMergeService, DocumentMergeService>();
         services.AddScoped<IOutboundEmailSenderService, GraphOutboundEmailSenderService>();
         services.AddScoped<IPolicyFormService, PolicyFormService>();
