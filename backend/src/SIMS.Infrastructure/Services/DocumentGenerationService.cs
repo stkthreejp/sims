@@ -495,6 +495,9 @@ public class DocumentGenerationService : IDocumentGenerationService
 
         await InvoiceMergeData.AddAsync(Db, data, policyTransactionId);
 
+        if (transaction.TransactionType == TransactionType.Endorsement)
+            await AddEndorsementDataAsync(data, transaction);
+
         if (transaction.CancellationDetail is { } cancellation)
         {
             d["CancellationReasonCode"] = cancellation.ReasonCode;
@@ -516,6 +519,80 @@ public class DocumentGenerationService : IDocumentGenerationService
             d["cancellation.returnPremiumAmount"] = transaction.PremiumChange < 0 ? Math.Abs(transaction.PremiumChange) : 0m;
             d["cancellation.returnPremiumMethod"] = string.Empty;
         }
+    }
+
+    /// <summary>
+    /// Endorsement merge fields for Doc Library endorsement templates:
+    /// Endorsement.Number / EffectiveDate / Description / PremiumChange / AnnualPremiumBefore /
+    /// AnnualPremiumAfter / AnnualPremiumChange / ProRataFactor / ChangeSummary / FormsAdded / FormsRemoved,
+    /// plus the repeat block {{#EndorsementChanges}}{{Category}} {{Item}} {{ChangeType}} {{Details}}{{/EndorsementChanges}}.
+    /// </summary>
+    private async Task AddEndorsementDataAsync(DocumentMergeData data, PolicyTransaction transaction)
+    {
+        var d = data.Values;
+        var policy = await Db.Set<Policy>().AsNoTracking().FirstAsync(p => p.Id == transaction.PolicyId);
+        var versionIds = new[] { transaction.PriorPolicyVersionId, transaction.ResultingPolicyVersionId }
+            .Where(id => id.HasValue).Select(id => id!.Value).ToList();
+        var versions = await Db.Set<PolicyVersion>().AsNoTracking()
+            .Where(v => versionIds.Contains(v.Id))
+            .ToDictionaryAsync(v => v.Id);
+        var prior = transaction.PriorPolicyVersionId is Guid priorId && versions.TryGetValue(priorId, out var p1) ? p1 : null;
+        var resulting = transaction.ResultingPolicyVersionId is Guid resultId && versions.TryGetValue(resultId, out var p2) ? p2 : null;
+
+        var termDays = Math.Max(1, policy.ExpirationDate.DayNumber - policy.EffectiveDate.DayNumber);
+        var remainingDays = Math.Clamp(policy.ExpirationDate.DayNumber - transaction.EffectiveDate.DayNumber, 0, termDays);
+
+        d["Endorsement.Number"] = transaction.TransactionNumber;
+        d["Endorsement.EffectiveDate"] = transaction.EffectiveDate;
+        d["Endorsement.Description"] = transaction.EndorsementDescription;
+        d["Endorsement.PremiumChange"] = transaction.PremiumChange;
+        d["Endorsement.ReturnPremium"] = transaction.PremiumChange < 0 ? Math.Abs(transaction.PremiumChange) : 0m;
+        d["Endorsement.AdditionalPremium"] = transaction.PremiumChange > 0 ? transaction.PremiumChange : 0m;
+        d["Endorsement.TotalPremiumAfter"] = transaction.NewTotalPremium;
+        d["Endorsement.AnnualPremiumBefore"] = prior?.AnnualPremium;
+        d["Endorsement.AnnualPremiumAfter"] = resulting?.AnnualPremium;
+        d["Endorsement.AnnualPremiumChange"] = prior?.AnnualPremium is decimal before && resulting?.AnnualPremium is decimal after ? after - before : null;
+        d["Endorsement.ProRataFactor"] = Math.Round((decimal)remainingDays / termDays, 4).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture);
+        d["Endorsement.DaysRemaining"] = remainingDays;
+        d["Endorsement.VersionNumber"] = resulting?.VersionNumber;
+
+        var changes = new List<EndorsementChangeRow>();
+        if (!string.IsNullOrWhiteSpace(transaction.EndorsementChangesJson))
+        {
+            try { changes = JsonSerializer.Deserialize<List<EndorsementChangeRow>>(transaction.EndorsementChangesJson) ?? []; }
+            catch (JsonException) { changes = []; }
+        }
+
+        string Details(EndorsementChangeRow c) => string.Join("; ", (c.Fields ?? []).Select(f =>
+            c.ChangeType == "Changed" ? $"{f.Field}: {f.Before ?? "-"} to {f.After ?? "-"}" : $"{f.Field}: {f.After ?? f.Before}"));
+
+        data.RepeatingValues["EndorsementChanges"] = changes
+            .Select(c => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Category"] = c.Category,
+                ["Item"] = c.Item,
+                ["ChangeType"] = c.ChangeType,
+                ["Details"] = Details(c),
+            })
+            .ToList();
+        d["Endorsement.ChangeSummary"] = string.Join("\n", changes.Select(c => $"{c.ChangeType} {c.Category}: {c.Item}"));
+        d["Endorsement.FormsAdded"] = string.Join(", ", changes.Where(c => c.Category == "Form" && c.ChangeType == "Added").Select(c => c.Item));
+        d["Endorsement.FormsRemoved"] = string.Join(", ", changes.Where(c => c.Category == "Form" && c.ChangeType == "Removed").Select(c => c.Item));
+    }
+
+    private sealed class EndorsementChangeRow
+    {
+        public string Category { get; set; } = string.Empty;
+        public string Item { get; set; } = string.Empty;
+        public string ChangeType { get; set; } = string.Empty;
+        public List<EndorsementFieldRow>? Fields { get; set; }
+    }
+
+    private sealed class EndorsementFieldRow
+    {
+        public string Field { get; set; } = string.Empty;
+        public string? Before { get; set; }
+        public string? After { get; set; }
     }
 
     private async Task AddLegalCancellationDataAsync(Dictionary<string, object?> d, string state, string? snapshotJson)

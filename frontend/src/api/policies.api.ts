@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Policy, PolicyListItem, PolicyTransaction, PolicyTransactionArtifacts, CreateEndorsement, IssueEndorsement, IssuePolicy, PolicyIssuancePacket, MarkNonRenewal, NonRenewPolicy, CancelPolicy, LegalComplianceGuidance, CancellationReason, IssueCancellationNotice, CompleteCancellation, CompleteNonRenewal, ReinstatePolicy, StartRewritePolicy, CompleteRewritePolicy } from '@/types/policy.types'
+import type { Policy, PolicyListItem, PolicyTransaction, PolicyTransactionArtifacts, CreateEndorsement, IssueEndorsement, StartEndorsementDraft, EndorsementPreview, IssuePolicy, PolicyIssuancePacket, MarkNonRenewal, NonRenewPolicy, CancelPolicy, LegalComplianceGuidance, CancellationReason, IssueCancellationNotice, CompleteCancellation, CompleteNonRenewal, ReinstatePolicy, StartRewritePolicy, CompleteRewritePolicy } from '@/types/policy.types'
 import type { Quote } from '@/types/quote.types'
 import type { Note } from '@/types/quote.types'
 import type { PagedResult, QueryParameters } from '@/types/common.types'
@@ -23,6 +23,15 @@ export const policiesApi = {
 
   addEndorsement: (id: string, data: CreateEndorsement) =>
     apiClient.post<PolicyTransaction>(`/policies/${id}/endorsements`, data).then((r) => r.data),
+
+  startEndorsementDraft: (id: string, data: StartEndorsementDraft) =>
+    apiClient.post<PolicyTransaction>(`/policies/${id}/endorsements/draft`, data).then((r) => r.data),
+
+  getEndorsementPreview: (id: string, txnId: string) =>
+    apiClient.get<EndorsementPreview>(`/policies/${id}/endorsements/${txnId}/preview`).then((r) => r.data),
+
+  discardEndorsementDraft: (id: string, txnId: string) =>
+    apiClient.post<PolicyTransaction>(`/policies/${id}/endorsements/${txnId}/discard`, {}).then((r) => r.data),
 
   issueEndorsement: (id: string, txnId: string, data: IssueEndorsement) =>
     apiClient.post<PolicyTransaction>(`/policies/${id}/endorsements/${txnId}/issue`, data).then((r) => r.data),

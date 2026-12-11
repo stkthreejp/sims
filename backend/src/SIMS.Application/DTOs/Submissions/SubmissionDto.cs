@@ -23,6 +23,8 @@ public class SubmissionDto
     /// <summary>Detected/manually-set lines of business for this submission (e.g. ["CommercialAuto","GeneralLiability"]).</summary>
     public List<string> LinesOfBusiness { get; set; } = [];
     public Guid? RenewingPolicyId { get; set; }
+    /// <summary>Set when this submission is an endorsement draft's working copy of a policy.</summary>
+    public Guid? EndorsingPolicyId { get; set; }
     public int QuoteCount { get; set; }
     public DateTime CreatedAt { get; set; }
 }

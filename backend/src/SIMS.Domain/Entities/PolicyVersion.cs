@@ -13,6 +13,8 @@ public class PolicyVersion : BaseEntity
     public DateOnly ExpirationDate { get; set; }
     public PolicyStatus Status { get; set; }
     public decimal PremiumAmount { get; set; }
+    /// <summary>Full-term (annualized) rated premium for the coverage in force at this version.</summary>
+    public decimal? AnnualPremium { get; set; }
     public decimal TaxesAndFees { get; set; }
     public decimal TotalPremium { get; set; }
     public string CoverageSnapshotJson { get; set; } = "{}";

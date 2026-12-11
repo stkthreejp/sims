@@ -13,6 +13,7 @@ public class PolicyVersionConfiguration : IEntityTypeConfiguration<PolicyVersion
 
         builder.HasIndex(v => new { v.PolicyId, v.VersionNumber }).IsUnique();
         builder.Property(v => v.PremiumAmount).HasPrecision(18, 2);
+        builder.Property(v => v.AnnualPremium).HasPrecision(18, 2);
         builder.Property(v => v.TaxesAndFees).HasPrecision(18, 2);
         builder.Property(v => v.TotalPremium).HasPrecision(18, 2);
         builder.Property(v => v.CoverageSnapshotJson).HasColumnType("text");

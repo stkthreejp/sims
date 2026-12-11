@@ -18,6 +18,11 @@ public class Submission : BaseEntity
     public string? QuotingLineOfBusiness { get; set; }
     public int? ProducerId { get; set; }
     public Guid? RenewingPolicyId { get; set; }
+    /// <summary>
+    /// Set when this submission is a working copy made by an endorsement draft.
+    /// Edits here do not touch the policy until the endorsement is issued.
+    /// </summary>
+    public Guid? EndorsingPolicyId { get; set; }
     public Guid CreatedById { get; set; }
 
     // Navigation

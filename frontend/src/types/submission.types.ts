@@ -30,6 +30,8 @@ export interface SubmissionListItem {
 export interface Submission {
   id: string
   submissionNumber: string
+  /** Set when this submission is an endorsement draft's working copy of that policy. */
+  endorsingPolicyId?: string | null
   insuredId: string
   insuredName: string
   agentId: string | null

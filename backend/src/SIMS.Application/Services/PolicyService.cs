@@ -721,7 +721,38 @@ public class PolicyService : IPolicyService
             return Result<PolicyTransactionDto>.Failure(postBindGate.ErrorCode!, postBindGate.ErrorMessage!);
 
         if (dto.EffectiveDate.HasValue) txn.EffectiveDate = dto.EffectiveDate.Value;
-        if (dto.PremiumChange.HasValue)
+
+        var draftWorkflow = new EndorsementDraftWorkflow(Db);
+        Quote? draftQuote = null;
+        EndorsementPreviewDto? draftPreview = null;
+        if (txn.EndorsementQuoteId.HasValue)
+        {
+            if (txn.EffectiveDate < txn.Policy.EffectiveDate || txn.EffectiveDate > txn.Policy.ExpirationDate)
+                return Result<PolicyTransactionDto>.Failure("INVALID_DATE", "Endorsement effective date must be within the policy term.");
+            draftQuote = await Db.Set<Quote>().FirstOrDefaultAsync(q => q.Id == txn.EndorsementQuoteId.Value && !q.IsDeleted);
+            if (draftQuote == null)
+                return Result<PolicyTransactionDto>.Failure("DRAFT_NOT_FOUND", "The endorsement draft could not be found.");
+            draftPreview = await draftWorkflow.BuildPreviewAsync(txn.Policy, txn);
+            if (draftPreview.RerateRequired)
+                return Result<PolicyTransactionDto>.Failure("RERATE_REQUIRED", "Re-rate the endorsement draft quote before issuing.");
+
+            var premiumChange = draftPreview.CalculatedPremiumChange;
+            if (dto.PremiumChange.HasValue && dto.PremiumChange.Value != draftPreview.CalculatedPremiumChange)
+            {
+                if (string.IsNullOrWhiteSpace(dto.PremiumOverrideReason))
+                    return Result<PolicyTransactionDto>.Failure("OVERRIDE_REASON_REQUIRED", "Give a reason when overriding the calculated endorsement premium.");
+                premiumChange = dto.PremiumChange.Value;
+                txn.Notes = string.IsNullOrWhiteSpace(txn.Notes)
+                    ? $"Premium override: {dto.PremiumOverrideReason.Trim()} (calculated {draftPreview.CalculatedPremiumChange:C0})"
+                    : $"{txn.Notes}\nPremium override: {dto.PremiumOverrideReason.Trim()} (calculated {draftPreview.CalculatedPremiumChange:C0})";
+            }
+            txn.PremiumBefore = txn.Policy.TotalPremium;
+            txn.PremiumChange = premiumChange;
+            txn.NewTotalPremium = txn.Policy.TotalPremium + premiumChange;
+            txn.PremiumAfter = txn.NewTotalPremium;
+            txn.EndorsementChangesJson = EndorsementDraftWorkflow.SerializeChanges(draftPreview.Changes);
+        }
+        else if (dto.PremiumChange.HasValue)
         {
             txn.PremiumBefore ??= txn.Policy.TotalPremium;
             txn.PremiumChange = dto.PremiumChange.Value;
@@ -756,7 +787,19 @@ public class PolicyService : IPolicyService
             return Result<PolicyTransactionDto>.Failure(transitionResult.ErrorCode ?? "STATUS_TRANSITION_FAILED", transitionResult.ErrorMessage ?? "Endorsement status could not be updated.");
 
         txn.Policy.TotalPremium = txn.NewTotalPremium;
-        var policyVersion = await _policyVersions.CreateVersionAsync(txn.Policy, txn, priorVersion, access.UserId);
+        PolicyVersion policyVersion;
+        if (draftQuote != null && draftPreview != null)
+        {
+            txn.Policy.PremiumAmount += txn.PremiumChange;
+            await draftWorkflow.ApplyDraftAsync(txn.Policy, draftQuote);
+            var draftSnapshotId = await draftWorkflow.GetLatestDraftSnapshotIdAsync(draftQuote.Id);
+            policyVersion = await _policyVersions.CreateVersionAsync(
+                txn.Policy, txn, priorVersion, access.UserId, draftSnapshotId, draftPreview.NewAnnualPremium);
+        }
+        else
+        {
+            policyVersion = await _policyVersions.CreateVersionAsync(txn.Policy, txn, priorVersion, access.UserId);
+        }
         await Db.SaveChangesAsync();
 
         // Auto-create invoice
@@ -784,8 +827,127 @@ public class PolicyService : IPolicyService
                 invoiceResult.ErrorCode ?? "INVOICE_FAILED",
                 invoiceResult.ErrorMessage ?? "Endorsement invoice could not be created.");
 
+        if (!dto.SkipDocument)
+        {
+            var templateId = dto.DocumentTemplateId ?? await ResolveDefaultEndorsementTemplateIdAsync();
+            var documents = templateId.HasValue ? (IDocumentGenerationService?)_sp.GetService(typeof(IDocumentGenerationService)) : null;
+            if (templateId.HasValue && documents != null)
+            {
+                var documentResult = await documents.GenerateForPolicyTransactionAsync(
+                    templateId.Value, txn.PolicyId, txn.Id, DocumentType.Endorsement, access.UserId);
+                if (!documentResult.IsSuccess)
+                    return Result<PolicyTransactionDto>.Failure(
+                        documentResult.ErrorCode ?? "ENDORSEMENT_DOCUMENT_FAILED",
+                        $"Endorsement document could not be generated: {documentResult.ErrorMessage}");
+            }
+        }
+
         if (dbTransaction != null)
             await dbTransaction.CommitAsync();
+
+        return Result<PolicyTransactionDto>.Success(MapToTransactionDto(txn));
+    }
+
+    public async Task<Result<PolicyTransactionDto>> StartEndorsementDraftAsync(
+        Guid policyId, StartEndorsementDraftDto dto, UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Include(p => p.Transactions)
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<PolicyTransactionDto>.Failure("NOT_FOUND", "Policy not found.");
+        if (policy.Status != PolicyStatus.Active)
+            return Result<PolicyTransactionDto>.Failure("INVALID_STATUS", "Only active policies can be endorsed.");
+        if (dto.EffectiveDate < policy.EffectiveDate || dto.EffectiveDate > policy.ExpirationDate)
+            return Result<PolicyTransactionDto>.Failure("INVALID_DATE", "Endorsement effective date must be within the policy term.");
+        var postBindGate = await EnsurePostBindRequirementsCompleteAsync(policy.BoundQuoteId, "starting an endorsement");
+        if (!postBindGate.IsSuccess)
+            return Result<PolicyTransactionDto>.Failure(postBindGate.ErrorCode!, postBindGate.ErrorMessage!);
+        if (policy.Transactions.Any(t => t.TransactionType == TransactionType.Endorsement
+            && t.EndorsementQuoteId != null
+            && !t.IsDeleted
+            && t.Status is not (PolicyTransactionStatus.Issued or PolicyTransactionStatus.Completed or PolicyTransactionStatus.Declined or PolicyTransactionStatus.Withdrawn or PolicyTransactionStatus.Voided)))
+            return Result<PolicyTransactionDto>.Failure("DRAFT_ALREADY_OPEN", "This policy already has an endorsement draft in progress. Issue or discard it first.");
+
+        await using var dbTransaction = Db.Database.IsRelational() && Db.Database.CurrentTransaction == null
+            ? await Db.Database.BeginTransactionAsync()
+            : null;
+
+        var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
+        var sequence = policy.Transactions.Count(t => t.TransactionType == TransactionType.Endorsement) + 1;
+        var draft = await new EndorsementDraftWorkflow(Db).CreateDraftCopyAsync(policy, sequence, access.UserId);
+
+        var txn = new PolicyTransaction
+        {
+            PolicyId = policyId,
+            TransactionType = TransactionType.Endorsement,
+            Status = PolicyTransactionStatus.Submitted,
+            TransactionNumber = await GenerateTransactionNumberAsync(),
+            EffectiveDate = dto.EffectiveDate,
+            SourceQuoteId = policy.BoundQuoteId,
+            EndorsementQuoteId = draft.Quote.Id,
+            PriorPolicyVersionId = priorVersion.Id,
+            RequestedById = access.UserId,
+            RequestedAt = DateTime.UtcNow,
+            PremiumBefore = policy.TotalPremium,
+            PremiumChange = 0m,
+            NewTotalPremium = policy.TotalPremium,
+            PremiumAfter = policy.TotalPremium,
+            EndorsementDescription = dto.EndorsementDescription?.Trim(),
+            ReasonText = dto.EndorsementDescription?.Trim(),
+            Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+            ProcessedById = access.UserId,
+            ProcessedAt = DateTime.UtcNow,
+        };
+        Db.Set<PolicyTransaction>().Add(txn);
+        await Db.SaveChangesAsync();
+        await _transactionLifecycle.RecordCreatedAsync(txn, access.UserId, "Endorsement draft started.");
+        if (dbTransaction != null)
+            await dbTransaction.CommitAsync();
+        await Db.Entry(txn).Reference(t => t.ProcessedBy).LoadAsync();
+
+        return Result<PolicyTransactionDto>.Success(MapToTransactionDto(txn));
+    }
+
+    public async Task<Result<EndorsementPreviewDto>> GetEndorsementPreviewAsync(Guid policyId, Guid txnId, UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<EndorsementPreviewDto>.Failure("NOT_FOUND", "Policy not found.");
+        var txn = await Db.Set<PolicyTransaction>()
+            .FirstOrDefaultAsync(t => t.Id == txnId && t.PolicyId == policyId && !t.IsDeleted);
+        if (txn == null || txn.TransactionType != TransactionType.Endorsement)
+            return Result<EndorsementPreviewDto>.Failure("NOT_FOUND", "Endorsement not found.");
+        if (!txn.EndorsementQuoteId.HasValue)
+            return Result<EndorsementPreviewDto>.Failure("NO_DRAFT", "This endorsement was entered as a manual premium change and has no draft to compare.");
+
+        return Result<EndorsementPreviewDto>.Success(await new EndorsementDraftWorkflow(Db).BuildPreviewAsync(policy, txn));
+    }
+
+    public async Task<Result<PolicyTransactionDto>> DiscardEndorsementDraftAsync(Guid policyId, Guid txnId, UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<PolicyTransactionDto>.Failure("NOT_FOUND", "Policy not found.");
+        var txn = await Db.Set<PolicyTransaction>()
+            .Include(t => t.ProcessedBy)
+            .FirstOrDefaultAsync(t => t.Id == txnId && t.PolicyId == policyId && !t.IsDeleted);
+        if (txn == null || txn.TransactionType != TransactionType.Endorsement)
+            return Result<PolicyTransactionDto>.Failure("NOT_FOUND", "Endorsement not found.");
+        if (txn.ResultingPolicyVersionId.HasValue)
+            return Result<PolicyTransactionDto>.Failure("ALREADY_ISSUED", "An issued endorsement cannot be discarded.");
+
+        var transition = await _transactionLifecycle.TransitionAsync(txn, PolicyTransactionStatus.Withdrawn, access.UserId, "Endorsement draft discarded.");
+        if (!transition.IsSuccess)
+            return Result<PolicyTransactionDto>.Failure(transition.ErrorCode ?? "STATUS_TRANSITION_FAILED", transition.ErrorMessage ?? "Endorsement could not be discarded.");
+        if (txn.EndorsementQuoteId.HasValue)
+            await new EndorsementDraftWorkflow(Db).DiscardDraftAsync(txn.EndorsementQuoteId.Value);
+        await Db.SaveChangesAsync();
 
         return Result<PolicyTransactionDto>.Success(MapToTransactionDto(txn));
     }
@@ -1721,6 +1883,19 @@ public class PolicyService : IPolicyService
             .FirstOrDefaultAsync();
     }
 
+    private async Task<Guid?> ResolveDefaultEndorsementTemplateIdAsync()
+    {
+        return await Db.Set<DocumentTemplate>()
+            .Where(t => !t.IsDeleted
+                && t.IsActive
+                && t.EntityType == TemplateEntityType.Policy
+                && t.Kind != DocumentTemplateKind.Email
+                && EF.Functions.Like(t.Name, "%Endorsement%"))
+            .OrderBy(t => t.Name)
+            .Select(t => (Guid?)t.Id)
+            .FirstOrDefaultAsync();
+    }
+
     private async Task<Guid?> ResolveDefaultNonRenewalNoticeTemplateIdAsync()
     {
         return await Db.Set<DocumentTemplate>()
@@ -1893,6 +2068,7 @@ public class PolicyService : IPolicyService
         ExpirationDate = t.ExpirationDate,
         SourceQuoteId = t.SourceQuoteId,
         RenewalQuoteId = t.RenewalQuoteId,
+        EndorsementQuoteId = t.EndorsementQuoteId,
         PriorPolicyVersionId = t.PriorPolicyVersionId,
         ResultingPolicyVersionId = t.ResultingPolicyVersionId,
         PriorVersion = t.PriorPolicyVersionId.HasValue && versions.TryGetValue(t.PriorPolicyVersionId.Value, out var priorVersion)

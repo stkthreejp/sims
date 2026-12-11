@@ -121,6 +121,7 @@ export interface PolicyTransaction {
   expirationDate: string | null
   sourceQuoteId: string | null
   renewalQuoteId: string | null
+  endorsementQuoteId: string | null
   priorPolicyVersionId: string | null
   resultingPolicyVersionId: string | null
   priorVersion: PolicyVersionSummary | null
@@ -310,6 +311,54 @@ export interface CreateEndorsement {
 export interface IssueEndorsement {
   effectiveDate?: string
   premiumChange?: number
+  premiumOverrideReason?: string
+  documentTemplateId?: string
+  skipDocument?: boolean
+}
+
+export interface StartEndorsementDraft {
+  effectiveDate: string
+  endorsementDescription?: string
+  notes?: string
+}
+
+export interface EndorsementFieldChange {
+  field: string
+  before: string | null
+  after: string | null
+}
+
+export interface EndorsementChange {
+  category: string
+  item: string
+  changeType: 'Added' | 'Removed' | 'Changed'
+  fields: EndorsementFieldChange[]
+}
+
+export interface EndorsementPreview {
+  transactionId: string
+  transactionNumber: string
+  status: PolicyTransactionStatus
+  draftQuoteId: string | null
+  draftQuoteNumber: string | null
+  draftSubmissionId: string | null
+  priorVersionNumber: number | null
+  policyEffectiveDate: string
+  policyExpirationDate: string
+  endorsementEffectiveDate: string
+  termDays: number
+  remainingDays: number
+  proRataFactor: number
+  currentAnnualPremium: number
+  newAnnualPremium: number
+  annualPremiumChange: number
+  calculatedPremiumChange: number
+  isReturnPremium: boolean
+  draftRated: boolean
+  draftRatedAt: string | null
+  rerateRequired: boolean
+  changes: EndorsementChange[]
+  warnings: string[]
 }
 
 export interface StartRewritePolicy {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { EndorsementDraftBanner } from '@/components/policies/EndorsementDraftBanner'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown, ArrowLeft, ArrowUp, Calculator, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Download,
@@ -1284,7 +1285,10 @@ export function QuoteDetailPage() {
   const ratedTotalPremium = ratingSnapshot?.grandTotalPremium ?? quote.totalPremium
   const bindClosedStatus = quote.status === 'Bound' || quote.status === 'Declined' || quote.status === 'Cancelled' || quote.status === 'Expired'
   const hasBindablePremium = ratedTotalPremium > 0
-  const bindUnavailableReason = !canBindPolicies
+  const isEndorsementDraft = !!quote.endorsingPolicyId
+  const bindUnavailableReason = isEndorsementDraft
+    ? 'This is an endorsement draft. Issue it from the policy page instead of binding.'
+    : !canBindPolicies
     ? 'You do not have permission to bind policies.'
     : bindClosedStatus
       ? `This quote is ${quote.status.toLowerCase()}.`
@@ -1298,7 +1302,7 @@ export function QuoteDetailPage() {
               ? formatRequiredChecklistBlockers(openBlockers, 'bind')
               : null
   const canBind = bindUnavailableReason == null
-  const showBindAction = quote.status !== 'Bound' && quote.status !== 'Declined' && quote.status !== 'Cancelled' && quote.status !== 'Expired'
+  const showBindAction = !isEndorsementDraft && quote.status !== 'Bound' && quote.status !== 'Declined' && quote.status !== 'Cancelled' && quote.status !== 'Expired'
 
   // Commission: show the rated premium basis when a rating snapshot exists. When a
   // give-back override is present the server-provided amounts are authoritative — they
@@ -1346,6 +1350,9 @@ export function QuoteDetailPage() {
       </div>
 
       <div className="mx-auto max-w-screen-xl px-6 py-5">
+        {quote.endorsingPolicyId && (
+          <EndorsementDraftBanner policyId={quote.endorsingPolicyId} submissionId={quote.submissionId} />
+        )}
         {/* Header */}
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
