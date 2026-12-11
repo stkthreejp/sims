@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +9,7 @@ import { quotesApi } from '@/api/quotes.api'
 import { submissionsApi } from '@/api/submissions.api'
 import { underwritingGuidelinesApi } from '@/api/underwritingGuidelines.api'
 import { attachmentsApi } from '@/api/attachments.api'
-import { downloadLossRunCsv } from '@/api/claims.api'
+import { downloadLossRunCsv, generateLossRunPdf } from '@/api/claims.api'
 import { documentTemplatesApi } from '@/api/documentTemplates.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { LOB_LABELS } from '@/types/quote.types'
@@ -347,20 +347,7 @@ export function PolicyDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {canViewClaims && (
-            <button
-              onClick={() =>
-                downloadLossRunCsv({ policyId: id }).catch((err) =>
-                  toast.error(err?.response?.status === 403
-                    ? 'You do not have access to this policy’s loss run'
-                    : 'Could not generate loss run'))
-              }
-              title="Download a loss run for this policy"
-              className="sd-btn outline"
-            >
-              <Download className="h-3.5 w-3.5" /> Loss Run
-            </button>
-          )}
+          {canViewClaims && id && <LossRunMenu policyId={id} />}
           {policy.status === 'Active' && canEndorsePolicies && (
             <>
               <button
@@ -3023,4 +3010,82 @@ function ids(rows?: LegalComplianceRequirement[]) {
 
 function uniqueIds(values: string[]) {
   return Array.from(new Set(values.filter(Boolean)))
+}
+
+/** Loss Run button: a PDF from the Doc Library "Loss Run" template (saved to the policy's documents) or the CSV. */
+function LossRunMenu({ policyId }: { policyId: string }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const { data: templates = [] } = useQuery({
+    queryKey: ['document-templates', 'Policy', 'Document'],
+    queryFn: () => documentTemplatesApi.getAll('Policy', false, 'Document'),
+    enabled: open,
+  })
+  const lossRunTemplates = templates.filter((t) => /loss\s*run/i.test(t.name))
+
+  const lossRunError = (err: any) =>
+    toast.error(err?.response?.status === 403
+      ? 'You do not have access to this policy’s loss run'
+      : err?.response?.data?.errorMessage ?? 'Could not generate loss run')
+
+  const pdf = useMutation({
+    mutationFn: (templateId?: string) => generateLossRunPdf({ policyId, templateId }),
+    onSuccess: ({ url }) => {
+      window.open(url, '_blank', 'noopener')
+      qc.invalidateQueries({ queryKey: ['attachments'] })
+      toast.success('Loss run PDF saved to the policy documents')
+    },
+    onError: lossRunError,
+  })
+
+  const choose = (action: () => void) => {
+    setOpen(false)
+    action()
+  }
+
+  return (
+    <div ref={menuRef} style={{ position: 'relative' }}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        disabled={pdf.isPending}
+        title="Loss run for this policy"
+        className="sd-btn outline"
+      >
+        {pdf.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Loss Run
+      </button>
+      {open && (
+        <div
+          role="menu"
+          style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 30, minWidth: 200, background: 'var(--surface)', border: '1px solid var(--line-2)', borderRadius: 'var(--r)', boxShadow: '0 6px 20px rgba(0,0,0,.12)', padding: 4 }}
+        >
+          {lossRunTemplates.length > 1
+            ? lossRunTemplates.map((t) => (
+                <button key={t.id} role="menuitem" className="sd-btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => choose(() => pdf.mutate(t.id))}>
+                  <FileText className="h-3.5 w-3.5" /> PDF: {t.name}
+                </button>
+              ))
+            : (
+                <button role="menuitem" className="sd-btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => choose(() => pdf.mutate(lossRunTemplates[0]?.id))}>
+                  <FileText className="h-3.5 w-3.5" /> PDF
+                </button>
+              )}
+          <button role="menuitem" className="sd-btn ghost" style={{ width: '100%', justifyContent: 'flex-start' }}
+            onClick={() => choose(() => { downloadLossRunCsv({ policyId }).catch(lossRunError) })}>
+            <Download className="h-3.5 w-3.5" /> CSV (Excel)
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }

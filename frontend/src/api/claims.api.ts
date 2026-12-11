@@ -44,3 +44,11 @@ export const downloadLossRunCsv = async (params: {
   link.click()
   URL.revokeObjectURL(url)
 }
+
+/** Renders the policy loss run from its Doc Library "Loss Run" template, saves it to the policy's documents, and returns a download URL. */
+export const generateLossRunPdf = (params: {
+  policyId: string
+  asOfDate?: string
+  templateId?: string
+}): Promise<{ url: string }> =>
+  apiClient.post<{ url: string }>(`${BASE}/loss-run/pdf`, null, { params }).then((r) => r.data)
