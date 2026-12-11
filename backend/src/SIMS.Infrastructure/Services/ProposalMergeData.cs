@@ -141,6 +141,7 @@ public static class ProposalMergeData
         d["Proposal.Year"] = quote.EffectiveDate.Year.ToString(CultureInfo.InvariantCulture);
         d["Proposal.Premium"] = premium;
         d["Proposal.BasePremium"] = premium - endorsementTotal;
+        ReconcileClassTotals(data, premium - endorsementTotal);
         d["Proposal.EndorsementPremium"] = endorsementTotal;
         d["Proposal.FeesTotal"] = feesTotal;
         d["Proposal.TotalCost"] = premium + feesTotal;
@@ -250,7 +251,11 @@ public static class ProposalMergeData
                     ("ClassDescription", c.Description),
                     ("PremiumBasis", c.PremiumBasis),
                     ("Exposure", c.Exposure),
-                    ("Rate", r.Detail.Rate.HasValue ? r.Detail.Rate.Value * modifier : null),
+                    // Net rate: the row's premium per exposure unit, so rate × exposure ties to the premium shown.
+                    ("Rate", r.Detail.Units is > 0m && rowPremium.HasValue
+                        ? Math.Round(rowPremium.Value / r.Detail.Units.Value, 3)
+                        : r.Detail.Rate.HasValue ? r.Detail.Rate.Value * modifier : null),
+                    ("ExposureUnits", r.Detail.Units),
                     ("PremOpsPremium", net[i].PremOps),
                     ("ProductsPremium", net[i].Products),
                     ("Premium", rowPremium));
@@ -265,10 +270,43 @@ public static class ProposalMergeData
         data.Values["GL.ScheduleModifier"] = snapshot?.ScheduleModifier;
     }
 
-    private static (decimal? Rate, decimal? PremOps, decimal? Products) ReadGlLineDetail(QuoteRatingLine? line)
+    /// <summary>
+    /// Whole-dollar class rows can drift a dollar or two from the rated GL premium. Put the
+    /// difference on the largest row so the class table adds up to the premium shown.
+    /// </summary>
+    private static void ReconcileClassTotals(DocumentMergeData data, decimal basePremium)
+    {
+        if (!data.RepeatingValues.TryGetValue(GeneralLiabilityMergeData.ClassificationsBlock, out var rows) || rows.Count == 0)
+            return;
+        if (data.Values.GetValueOrDefault("GL.PremOpsTotal") is not decimal premOps)
+            return;
+        var products = data.Values.GetValueOrDefault("GL.ProductsTotal") as decimal? ?? 0m;
+        var diff = basePremium - (premOps + products);
+        if (diff == 0m || Math.Abs(diff) > Math.Max(5m, rows.Count))
+            return;
+
+        var largest = rows
+            .Where(r => r is Dictionary<string, object?> && r.GetValueOrDefault("PremOpsPremium") is decimal)
+            .OrderByDescending(r => (decimal)r["PremOpsPremium"]!)
+            .FirstOrDefault() as Dictionary<string, object?>;
+        if (largest == null)
+            return;
+
+        largest["PremOpsPremium"] = (decimal)largest["PremOpsPremium"]! + diff;
+        var rowPremium = (largest.GetValueOrDefault("Premium") as decimal? ?? 0m) + diff;
+        largest["Premium"] = rowPremium;
+        if (largest.GetValueOrDefault("ExposureUnits") is decimal units && units > 0m)
+            largest["Rate"] = Math.Round(rowPremium / units, 3);
+
+        data.Values["GL.PremOpsTotal"] = premOps + diff;
+        if (data.Values.GetValueOrDefault("GL.ClassPremiumTotal") is decimal classTotal)
+            data.Values["GL.ClassPremiumTotal"] = classTotal + diff;
+    }
+
+    private static (decimal? Rate, decimal? PremOps, decimal? Products, decimal? Units) ReadGlLineDetail(QuoteRatingLine? line)
     {
         if (line == null)
-            return (null, null, null);
+            return (null, null, null, null);
 
         decimal? rate = null, basePo = null, basePco = null, ilfPo = null, ilfPco = null;
         try
@@ -290,7 +328,9 @@ public static class ProposalMergeData
         decimal? products = basePco.HasValue && ilfPco.HasValue ? Math.Round(basePco.Value * ilfPco.Value, 0) : null;
         if (premOps == null && products == null)
             premOps = line.LinePremium;
-        return (rate, premOps, products);
+        // Exposure units (exposure ÷ rating divisor) = base P/O premium ÷ P/O rate.
+        decimal? units = rate is > 0m && basePo is > 0m ? basePo / rate : null;
+        return (rate, premOps, products, units);
     }
 
     private static decimal? ReadDecimal(JsonElement root, string name)
