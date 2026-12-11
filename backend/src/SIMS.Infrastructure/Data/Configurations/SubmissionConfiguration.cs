@@ -12,6 +12,7 @@ public class SubmissionConfiguration : IEntityTypeConfiguration<Submission>
         builder.HasKey(s => s.Id);
         builder.Property(s => s.SubmissionNumber).IsRequired().HasMaxLength(50);
         builder.HasIndex(s => s.SubmissionNumber).IsUnique();
+        builder.HasIndex(s => s.EndorsingPolicyId);
         builder.Property(s => s.DescriptionOfOperations).HasMaxLength(2000);
         builder.Property(s => s.QuotingLineOfBusiness).HasMaxLength(50);
 

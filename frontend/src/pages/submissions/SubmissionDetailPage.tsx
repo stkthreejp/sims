@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom'
+import { EndorsementDraftBanner } from '@/components/policies/EndorsementDraftBanner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Plus, Pencil, Trash2, X, Check, FileText,
@@ -1336,6 +1337,13 @@ export function SubmissionDetailPage() {
 
   return (
     <div style={{ background: 'var(--bg)' }}>
+
+      {submission.endorsingPolicyId && (
+        <EndorsementDraftBanner
+          policyId={submission.endorsingPolicyId}
+          quoteId={quotes.find((q) => q.status !== 'Cancelled')?.id}
+        />
+      )}
 
       {/* Extraction banner */}
       {showExtractionBanner && (

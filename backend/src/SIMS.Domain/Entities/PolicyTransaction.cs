@@ -30,6 +30,10 @@ public class PolicyTransaction : BaseEntity
 
     // Endorsement
     public string? EndorsementDescription { get; set; }
+    /// <summary>Working-copy quote (on a cloned submission) that holds the endorsement's draft changes.</summary>
+    public Guid? EndorsementQuoteId { get; set; }
+    /// <summary>JSON list of changes between the prior version and the draft, captured at issue.</summary>
+    public string? EndorsementChangesJson { get; set; }
 
     // Renewal — points to the prior policy this transaction renews from
     public Guid? PriorPolicyId { get; set; }

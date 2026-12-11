@@ -466,6 +466,7 @@ public class AgentService : IAgentService
 
         var quotes = await Db.Set<Quote>()
             .Where(q => q.Submission.AgentId == agentId
+                && q.Submission.EndorsingPolicyId == null
                 && q.Status != QuoteStatus.Draft
                 && q.CreatedAt >= last12Start)
             .Select(q => new { q.Status })

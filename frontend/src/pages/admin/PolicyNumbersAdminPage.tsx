@@ -18,6 +18,7 @@ const emptySequence: PolicyNumberSequenceUpsert = {
   nextNumber: 1,
   resetAnnually: false,
   termSuffixFormat: '-{TERM:00}',
+  firstTermNumber: 1,
   renewalBehavior: 'CopyBaseAndIncrementTermSuffix',
   allowManualOverride: false,
   isActive: true,
@@ -116,11 +117,12 @@ export function PolicyNumbersAdminPage() {
   )
 
   const { data: preview } = useQuery({
-    queryKey: ['policy-number-preview', sequenceForm.format, sequenceForm.nextNumber, sequenceForm.termSuffixFormat, assignmentForm.lineOfBusiness, assignmentForm.state, previewCarrierName],
+    queryKey: ['policy-number-preview', sequenceForm.format, sequenceForm.nextNumber, sequenceForm.termSuffixFormat, sequenceForm.firstTermNumber, assignmentForm.lineOfBusiness, assignmentForm.state, previewCarrierName],
     queryFn: () => policyNumbersApi.preview({
       format: sequenceForm.format,
       nextNumber: Number(sequenceForm.nextNumber) || 1,
       termSuffixFormat: sequenceForm.termSuffixFormat,
+      firstTermNumber: sequenceForm.firstTermNumber,
       lineOfBusiness: assignmentForm.lineOfBusiness,
       state: assignmentForm.state || undefined,
       carrierName: previewCarrierName,
@@ -222,6 +224,7 @@ export function PolicyNumbersAdminPage() {
       nextNumber: sequence.nextNumber,
       resetAnnually: sequence.resetAnnually,
       termSuffixFormat: sequence.termSuffixFormat,
+      firstTermNumber: sequence.firstTermNumber,
       renewalBehavior: sequence.renewalBehavior,
       allowManualOverride: sequence.allowManualOverride,
       isActive: sequence.isActive,
@@ -452,6 +455,13 @@ export function PolicyNumbersAdminPage() {
                 </button>
               ))}
             </div>
+          </label>
+          <label className="block">
+            <span className="sims-field-label">New business term</span>
+            <select value={sequenceForm.firstTermNumber} onChange={(e) => setSequenceForm((f) => ({ ...f, firstTermNumber: Number(e.target.value) }))} className="sims-input">
+              <option value={1}>Starts at 01 (renewals 02, 03…)</option>
+              <option value={0}>Starts at 00 (renewals 01, 02…)</option>
+            </select>
           </label>
         </div>
         <div className="grid grid-cols-2 gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>

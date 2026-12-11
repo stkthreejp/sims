@@ -8,6 +8,8 @@ public class QuoteDto
     public string QuoteNumber { get; set; } = string.Empty;
     public Guid SubmissionId { get; set; }
     public string SubmissionNumber { get; set; } = string.Empty;
+    /// <summary>Set when this quote is an endorsement draft for the given policy (not bindable).</summary>
+    public Guid? EndorsingPolicyId { get; set; }
     public Guid InsuredId { get; set; }
     public string InsuredName { get; set; } = string.Empty;
     public Guid? ProgramId { get; set; }

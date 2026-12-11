@@ -6651,6 +6651,9 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("FirstTermNumber")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Format")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -7028,9 +7031,15 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<DateOnly>("EffectiveDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("EndorsementChangesJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("EndorsementDescription")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid?>("EndorsementQuoteId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateOnly?>("ExpirationDate")
                         .HasColumnType("date");
@@ -7359,6 +7368,10 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<decimal?>("AnnualPremium")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("CoverageSnapshotJson")
                         .IsRequired()
@@ -9053,6 +9066,9 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<DateOnly?>("EffectiveDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("EndorsingPolicyId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly?>("ExpirationDate")
                         .HasColumnType("date");
 
@@ -9096,6 +9112,8 @@ namespace SIMS.Infrastructure.Migrations
                     b.HasIndex("AssistantUWId");
 
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("EndorsingPolicyId");
 
                     b.HasIndex("InsuredId");
 

@@ -29,7 +29,7 @@ public class SubmissionService : ISubmissionService
             .Include(s => s.Agent)
             .Include(s => s.Underwriter)
             .Include(s => s.Quotes.Where(qt => !qt.IsDeleted))
-            .Where(s => !s.IsDeleted)
+            .Where(s => !s.IsDeleted && s.EndorsingPolicyId == null)
             .ForAccessScope(access)
             .AsQueryable();
 
@@ -295,6 +295,7 @@ public class SubmissionService : ISubmissionService
             ? []
             : JsonSerializer.Deserialize<List<string>>(s.LinesOfBusiness) ?? [],
         RenewingPolicyId = s.RenewingPolicyId,
+        EndorsingPolicyId = s.EndorsingPolicyId,
         QuoteCount = s.Quotes?.Count ?? 0,
         CreatedAt = s.CreatedAt
     };

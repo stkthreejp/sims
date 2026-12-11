@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Ban, Download, FileSignature, FileX2, Loader2, Pin, PinOff, Pencil, RotateCcw, Trash2, Plus, X, Check, FileText, Send } from 'lucide-react'
@@ -14,7 +15,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { LOB_LABELS } from '@/types/quote.types'
 import type { QuoteChecklistItem } from '@/types/quote.types'
 import { POLICY_STATUS_LABELS, POLICY_TRANSACTION_STATUS_LABELS, POLICY_TRANSACTION_STATUS_PILL } from '@/types/policy.types'
-import type { CancellationComplianceChecklistItem, CancellationReason, IssueCancellationNotice, LegalComplianceGuidance, LegalComplianceRequirement, LegalRequirementSnapshot, MarkNonRenewal, NonRenewPolicy, Policy, PolicyIssuancePacket, PolicyTransaction, ReinstatePolicy, StartRewritePolicy } from '@/types/policy.types'
+import type { CancellationComplianceChecklistItem, CancellationReason, EndorsementPreview, StartEndorsementDraft, IssueCancellationNotice, LegalComplianceGuidance, LegalComplianceRequirement, LegalRequirementSnapshot, MarkNonRenewal, NonRenewPolicy, Policy, PolicyIssuancePacket, PolicyTransaction, ReinstatePolicy, StartRewritePolicy } from '@/types/policy.types'
 import { DOCUMENT_TYPE_LABELS } from '@/types/attachment.types'
 import type { Attachment, DocumentType } from '@/types/attachment.types'
 import { formatCurrency, parseDateOnly, todayLocal } from '@/lib/utils'
@@ -156,6 +157,17 @@ export function PolicyDetailPage() {
       toast.success('Endorsement transaction added')
     },
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Endorsement could not be added'),
+  })
+
+  const startEndorsementDraftMutation = useMutation({
+    mutationFn: (data: StartEndorsementDraft) => policiesApi.startEndorsementDraft(id!, data),
+    onSuccess: (txn) => {
+      qc.invalidateQueries({ queryKey: ['policies'] })
+      setActionModal(null)
+      toast.success('Endorsement draft created. Make the changes on the draft, re-rate it, then compare and issue.')
+      if (txn.endorsementQuoteId) navigate(`/quotes/${txn.endorsementQuoteId}`)
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Endorsement draft could not be started'),
   })
 
   const issueCancellationNoticeMutation = useMutation({
@@ -460,9 +472,10 @@ export function PolicyDetailPage() {
       {actionModal === 'endorse' && (
         <EndorsePolicyModal
           policy={policy}
-          saving={addEndorsementMutation.isPending}
+          saving={addEndorsementMutation.isPending || startEndorsementDraftMutation.isPending}
           onClose={() => setActionModal(null)}
           onSave={(data) => addEndorsementMutation.mutate(data)}
+          onStartDraft={(data) => startEndorsementDraftMutation.mutate(data)}
         />
       )}
 
@@ -1089,9 +1102,12 @@ function TransactionRows({
   const canIssueNonRenewalNotice = canCompleteCancellation &&
     t.transactionType === 'NonRenewal' &&
     t.status === 'NoticePending'
+  const isDraftEndorsement = t.transactionType === 'Endorsement' && !!t.endorsementQuoteId
+  const [showCompare, setShowCompare] = useState(false)
   const canIssueEndorsementTransaction = canIssueEndorsement &&
     t.transactionType === 'Endorsement' &&
-    t.status === 'Submitted'
+    t.status === 'Submitted' &&
+    !isDraftEndorsement
   const issueEndorsement = useMutation({
     mutationFn: () => policiesApi.issueEndorsement(t.policyId, t.id, {
       effectiveDate: t.effectiveDate,
@@ -1130,6 +1146,16 @@ function TransactionRows({
 
   return (
     <>
+      {showCompare && createPortal(
+        <EndorsementCompareModal
+          policyId={t.policyId}
+          transactionId={t.id}
+          canIssue={canIssueEndorsement}
+          postBindBlockedReason={postBindBlockedReason}
+          onClose={() => setShowCompare(false)}
+        />,
+        document.body,
+      )}
       <tr onClick={() => setExpanded((value) => !value)} className="cursor-pointer">
         <td className="id">{t.transactionNumber}</td>
         <td>{t.transactionType}</td>
@@ -1162,6 +1188,19 @@ function TransactionRows({
                 }}
               >
                 <Send className="h-3.5 w-3.5" /> Issue Notice
+              </button>
+            )}
+            {isDraftEndorsement && (
+              <button
+                type="button"
+                className="sd-btn outline sm"
+                title="Compare the draft with the current policy and issue"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setShowCompare(true)
+                }}
+              >
+                <FileSignature className="h-3.5 w-3.5" /> {t.status === 'Submitted' ? 'Compare & Issue' : 'View changes'}
               </button>
             )}
             {canIssueEndorsementTransaction && (
@@ -2011,19 +2050,30 @@ function EndorsePolicyModal({
   saving,
   onClose,
   onSave,
+  onStartDraft,
 }: {
   policy: Policy
   saving: boolean
   onClose: () => void
   onSave: (data: { effectiveDate: string; premiumChange: number; endorsementDescription?: string; notes?: string }) => void
+  onStartDraft: (data: StartEndorsementDraft) => void
 }) {
-  const [effectiveDate, setEffectiveDate] = useState(toDateInput(policy.effectiveDate))
+  const [mode, setMode] = useState<'rerate' | 'manual'>('rerate')
+  const [effectiveDate, setEffectiveDate] = useState(todayWithinTerm(policy))
   const [premiumChange, setPremiumChange] = useState('0')
   const [description, setDescription] = useState('')
   const [notes, setNotes] = useState('')
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (mode === 'rerate') {
+      onStartDraft({
+        effectiveDate,
+        endorsementDescription: description.trim() || undefined,
+        notes: notes.trim() || undefined,
+      })
+      return
+    }
     onSave({
       effectiveDate,
       premiumChange: Number(premiumChange || 0),
@@ -2033,23 +2083,270 @@ function EndorsePolicyModal({
   }
 
   return (
-    <ActionModal title="Add Endorsement" onClose={onClose}>
+    <ActionModal title="Endorse Policy" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        <div className="space-y-2 text-[13px]">
+          <label className="flex items-start gap-2">
+            <input type="radio" name="endorse-mode" checked={mode === 'rerate'} onChange={() => setMode('rerate')} className="mt-1" />
+            <span>
+              <strong>Change coverage and re-rate</strong> (recommended)
+              <span className="block text-[12px]" style={{ color: 'var(--ink-3)' }}>
+                Copies the policy as it stands today into a draft. Change exposures, limits, additional interests or forms on the draft, re-rate it, then compare with the current policy. Premium is pro-rated for the rest of the term.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="radio" name="endorse-mode" checked={mode === 'manual'} onChange={() => setMode('manual')} className="mt-1" />
+            <span>
+              <strong>Enter a premium change by hand</strong>
+              <span className="block text-[12px]" style={{ color: 'var(--ink-3)' }}>
+                For changes with no rating impact or programs without a rater. Policy data is not changed.
+              </span>
+            </span>
+          </label>
+        </div>
         <Field label="Effective Date">
-          <input type="date" required value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} className={inputClass} />
+          <input type="date" required min={toDateInput(policy.effectiveDate)} max={toDateInput(policy.expirationDate)} value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} className={inputClass} />
         </Field>
-        <Field label="Premium Change">
-          <input type="number" step="0.01" value={premiumChange} onChange={(e) => setPremiumChange(e.target.value)} className={inputClass} />
-        </Field>
+        {mode === 'manual' && (
+          <Field label="Premium Change">
+            <input type="number" step="0.01" value={premiumChange} onChange={(e) => setPremiumChange(e.target.value)} className={inputClass} />
+          </Field>
+        )}
         <Field label="Description">
-          <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={textareaClass} />
+          <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={textareaClass} placeholder="e.g. Add Georgia Pacific as additional insured; increase payroll" />
         </Field>
         <Field label="Notes">
           <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={textareaClass} />
         </Field>
-        <ModalActions saving={saving} onClose={onClose} submitLabel="Add Endorsement" />
+        <ModalActions saving={saving} onClose={onClose} submitLabel={mode === 'rerate' ? 'Start Endorsement Draft' : 'Add Endorsement'} />
       </form>
     </ActionModal>
+  )
+}
+
+function todayWithinTerm(policy: Policy) {
+  const today = todayLocal()
+  const start = toDateInput(policy.effectiveDate)
+  const end = toDateInput(policy.expirationDate)
+  if (today < start) return start
+  if (today > end) return end
+  return today
+}
+
+function EndorsementCompareModal({
+  policyId,
+  transactionId,
+  canIssue,
+  postBindBlockedReason,
+  onClose,
+}: {
+  policyId: string
+  transactionId: string
+  canIssue: boolean
+  postBindBlockedReason: string | null
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const { data: preview, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ['policies', policyId, 'endorsements', transactionId, 'preview'],
+    queryFn: () => policiesApi.getEndorsementPreview(policyId, transactionId),
+  })
+  const [override, setOverride] = useState(false)
+  const [overrideAmount, setOverrideAmount] = useState('')
+  const [overrideReason, setOverrideReason] = useState('')
+  const { data: policyTemplates = [] } = useQuery({
+    queryKey: ['document-templates', 'Policy', 'Document'],
+    queryFn: () => documentTemplatesApi.getAll('Policy', false, 'Document'),
+  })
+  const defaultTemplateId = (
+    policyTemplates.find((t) => /policy change|il 12 01/i.test(t.name)) ??
+    policyTemplates.find((t) => /endorsement/i.test(t.name) && !/schedule/i.test(t.name))
+  )?.id ?? ''
+  const [templateChoice, setTemplateChoice] = useState<string | null>(null)
+  const selectedTemplateId = templateChoice ?? defaultTemplateId
+
+  const issue = useMutation({
+    mutationFn: () => policiesApi.issueEndorsement(policyId, transactionId, {
+      ...(override ? { premiumChange: Number(overrideAmount || 0), premiumOverrideReason: overrideReason.trim() || undefined } : {}),
+      ...(selectedTemplateId ? { documentTemplateId: selectedTemplateId } : { skipDocument: true }),
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['policies'] })
+      toast.success('Endorsement issued')
+      onClose()
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Endorsement could not be issued'),
+  })
+
+  const discard = useMutation({
+    mutationFn: () => policiesApi.discardEndorsementDraft(policyId, transactionId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['policies'] })
+      toast.success('Endorsement draft discarded')
+      onClose()
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Endorsement draft could not be discarded'),
+  })
+
+  const isOpen = preview && !['Issued', 'Completed', 'Withdrawn', 'Declined', 'Voided'].includes(preview.status)
+  const finalPremium = override ? Number(overrideAmount || 0) : preview?.calculatedPremiumChange ?? 0
+  const issueBlockedReason = !preview ? 'Loading' :
+    postBindBlockedReason ? postBindBlockedReason :
+    preview.rerateRequired ? 'Re-rate the draft quote first' :
+    finalPremium < 0 ? 'Return-premium endorsements are not available yet' :
+    override && !overrideReason.trim() ? 'Give a reason for the premium override' : null
+
+  return (
+    <ActionModal title={`Endorsement ${preview?.transactionNumber ?? ''} — compare & issue`} onClose={onClose} wide>
+      {isLoading && <LoadingSpinner />}
+      {error && <p className="text-[13px]" style={{ color: 'var(--bad-fg)' }}>{(error as any)?.response?.data?.errorMessage ?? 'Preview could not be loaded'}</p>}
+      {preview && (
+        <div className="space-y-4 text-[13px]">
+          {isOpen && (
+            <div className="flex flex-wrap items-center gap-2">
+              {preview.draftSubmissionId && (
+                <Link to={`/submissions/${preview.draftSubmissionId}`} className="sd-btn outline sm">
+                  <Pencil className="h-3.5 w-3.5" /> Edit draft exposures &amp; interests
+                </Link>
+              )}
+              {preview.draftQuoteId && (
+                <Link to={`/quotes/${preview.draftQuoteId}`} className="sd-btn outline sm">
+                  <FileSignature className="h-3.5 w-3.5" /> Open draft quote / rater{preview.draftQuoteNumber ? ` (${preview.draftQuoteNumber})` : ''}
+                </Link>
+              )}
+              <button type="button" className="sd-btn outline sm" disabled={isFetching} onClick={() => refetch()}>
+                <RotateCcw className="h-3.5 w-3.5" /> Refresh comparison
+              </button>
+            </div>
+          )}
+
+          {preview.warnings.length > 0 && (
+            <div className="rounded-lg p-3" style={{ background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>
+              {preview.warnings.map((w) => (
+                <div key={w} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {w}</div>
+              ))}
+            </div>
+          )}
+
+          <EndorsementPremiumSummary preview={preview} />
+
+          <div>
+            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ink-4)' }}>
+              Changes vs {preview.priorVersionNumber ? `version ${preview.priorVersionNumber}` : 'current policy'}
+            </h3>
+            {preview.changes.length === 0 ? (
+              <p style={{ color: 'var(--ink-3)' }}>No changes yet.</p>
+            ) : (
+              <table className="sd-table w-full">
+                <thead>
+                  <tr><th>Area</th><th>Item</th><th>Change</th><th>Details</th></tr>
+                </thead>
+                <tbody>
+                  {preview.changes.map((c, i) => (
+                    <tr key={`${c.category}-${c.item}-${i}`}>
+                      <td>{c.category}</td>
+                      <td>{c.item}</td>
+                      <td>
+                        <span className={`sd-pill ${c.changeType === 'Added' ? 'ok' : c.changeType === 'Removed' ? 'bad' : 'warn'}`}>{c.changeType}</span>
+                      </td>
+                      <td>
+                        {c.fields.map((f) => (
+                          <div key={f.field} className="text-[12px]">
+                            <span style={{ color: 'var(--ink-3)' }}>{f.field}:</span>{' '}
+                            {c.changeType === 'Changed'
+                              ? <>{f.before ?? '—'} → <strong>{f.after ?? '—'}</strong></>
+                              : <>{f.after ?? f.before}</>}
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {isOpen && canIssue && (
+            <div className="space-y-2 rounded-lg p-3" style={{ border: '1px solid var(--line)' }}>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={override} onChange={(e) => {
+                  setOverride(e.target.checked)
+                  if (e.target.checked && overrideAmount === '') setOverrideAmount(String(preview.calculatedPremiumChange))
+                }} />
+                Override the calculated premium (flat charge, minimum earned, $0 endorsement)
+              </label>
+              {override && (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <Field label="Premium change">
+                    <input type="number" step="1" value={overrideAmount} onChange={(e) => setOverrideAmount(e.target.value)} className={inputClass} />
+                  </Field>
+                  <div className="md:col-span-2">
+                    <Field label="Reason (required)">
+                      <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} className={inputClass} placeholder="e.g. $250 minimum additional premium" />
+                    </Field>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isOpen && canIssue && (
+            <Field label="Endorsement document (Doc Library template)">
+              <select value={selectedTemplateId} onChange={(e) => setTemplateChoice(e.target.value)} className={selectClass}>
+                <option value="">No document</option>
+                {policyTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </Field>
+          )}
+
+          <div className="sims-modal-foot -mx-5 -mb-5 mt-4">
+            {isOpen && canIssue && (
+              <button
+                type="button"
+                className="sd-btn danger"
+                disabled={discard.isPending}
+                onClick={() => confirm('Discard this endorsement draft? The draft changes will be thrown away.') && discard.mutate()}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Discard draft
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="sd-btn outline">Close</button>
+            {isOpen && canIssue && (
+              <button
+                type="button"
+                className="sd-btn primary"
+                disabled={issue.isPending || !!issueBlockedReason}
+                title={issueBlockedReason ?? 'Issue this endorsement'}
+                onClick={() => confirm(`Issue this endorsement for ${formatCurrency(finalPremium)}?`) && issue.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" /> {issue.isPending ? 'Issuing...' : `Issue for ${formatCurrency(finalPremium)}`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </ActionModal>
+  )
+}
+
+function EndorsementPremiumSummary({ preview }: { preview: EndorsementPreview }) {
+  const cells: Array<[string, string]> = [
+    ['Current annual premium', formatCurrency(preview.currentAnnualPremium)],
+    ['New annual premium', preview.draftRated ? formatCurrency(preview.newAnnualPremium) : `${formatCurrency(preview.newAnnualPremium)} (not re-rated)`],
+    ['Annual change', formatCurrency(preview.annualPremiumChange)],
+    ['Pro-rata factor', `${preview.remainingDays} / ${preview.termDays} days = ${preview.proRataFactor.toFixed(4)}`],
+    ['Endorsement premium', formatCurrency(preview.calculatedPremiumChange)],
+  ]
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      {cells.map(([label, value]) => (
+        <div key={label} className="rounded-lg p-3" style={{ background: 'var(--surface-2)' }}>
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ink-4)' }}>{label}</div>
+          <div className="mt-1 font-medium">{value}</div>
+        </div>
+      ))}
+    </div>
   )
 }
 

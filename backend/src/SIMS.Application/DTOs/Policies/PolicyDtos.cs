@@ -79,6 +79,7 @@ public class PolicyTransactionDto
     public DateOnly? ExpirationDate { get; set; }
     public Guid? SourceQuoteId { get; set; }
     public Guid? RenewalQuoteId { get; set; }
+    public Guid? EndorsementQuoteId { get; set; }
     public Guid? PriorPolicyVersionId { get; set; }
     public Guid? ResultingPolicyVersionId { get; set; }
     public PolicyVersionSummaryDto? PriorVersion { get; set; }
@@ -243,6 +244,61 @@ public class IssueEndorsementDto
     // Allows overriding on issue — both optional
     public DateOnly? EffectiveDate { get; set; }
     public decimal? PremiumChange { get; set; }
+    /// <summary>Required when PremiumChange overrides the calculated pro-rata amount on a re-rated endorsement.</summary>
+    public string? PremiumOverrideReason { get; set; }
+    /// <summary>Doc Library template for the endorsement document. Null = the active Policy template whose name contains "Endorsement".</summary>
+    public Guid? DocumentTemplateId { get; set; }
+    public bool SkipDocument { get; set; }
+}
+
+public class StartEndorsementDraftDto
+{
+    public DateOnly EffectiveDate { get; set; }
+    public string? EndorsementDescription { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class EndorsementPreviewDto
+{
+    public Guid TransactionId { get; set; }
+    public string TransactionNumber { get; set; } = string.Empty;
+    public PolicyTransactionStatus Status { get; set; }
+    public Guid? DraftQuoteId { get; set; }
+    public string? DraftQuoteNumber { get; set; }
+    public Guid? DraftSubmissionId { get; set; }
+    public int? PriorVersionNumber { get; set; }
+    public DateOnly PolicyEffectiveDate { get; set; }
+    public DateOnly PolicyExpirationDate { get; set; }
+    public DateOnly EndorsementEffectiveDate { get; set; }
+    public int TermDays { get; set; }
+    public int RemainingDays { get; set; }
+    public decimal ProRataFactor { get; set; }
+    public decimal CurrentAnnualPremium { get; set; }
+    public decimal NewAnnualPremium { get; set; }
+    public decimal AnnualPremiumChange { get; set; }
+    public decimal CalculatedPremiumChange { get; set; }
+    public bool IsReturnPremium { get; set; }
+    public bool DraftRated { get; set; }
+    public DateTime? DraftRatedAt { get; set; }
+    public bool RerateRequired { get; set; }
+    public IReadOnlyList<EndorsementChangeDto> Changes { get; set; } = [];
+    public IReadOnlyList<string> Warnings { get; set; } = [];
+}
+
+public class EndorsementChangeDto
+{
+    public string Category { get; set; } = string.Empty;
+    public string Item { get; set; } = string.Empty;
+    /// <summary>Added, Removed or Changed.</summary>
+    public string ChangeType { get; set; } = string.Empty;
+    public IReadOnlyList<EndorsementFieldChangeDto> Fields { get; set; } = [];
+}
+
+public class EndorsementFieldChangeDto
+{
+    public string Field { get; set; } = string.Empty;
+    public string? Before { get; set; }
+    public string? After { get; set; }
 }
 
 public class PolicyIssuancePacketDto

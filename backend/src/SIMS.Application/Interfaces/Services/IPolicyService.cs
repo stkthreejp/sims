@@ -17,6 +17,9 @@ public interface IPolicyService
     Task<Result<PolicyDto>> IssueAsync(Guid policyId, IssuePolicyDto dto, UserAccessScope access);
     Task<Result<VoidTestBindResultDto>> VoidTestBindAsync(Guid policyId, VoidTestBindDto dto, UserAccessScope access, bool isAdmin);
 
+    Task<Result<PolicyTransactionDto>> StartEndorsementDraftAsync(Guid policyId, StartEndorsementDraftDto dto, UserAccessScope access);
+    Task<Result<EndorsementPreviewDto>> GetEndorsementPreviewAsync(Guid policyId, Guid txnId, UserAccessScope access);
+    Task<Result<PolicyTransactionDto>> DiscardEndorsementDraftAsync(Guid policyId, Guid txnId, UserAccessScope access);
     Task<Result<PolicyTransactionDto>> AddEndorsementAsync(Guid policyId, CreateEndorsementDto dto, UserAccessScope access);
     Task<Result<PolicyTransactionDto>> IssueEndorsementAsync(
         Guid policyId,

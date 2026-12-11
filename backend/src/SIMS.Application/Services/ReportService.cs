@@ -1061,6 +1061,7 @@ public class ReportService : IReportService
         var quotes = await Db.Set<Quote>()
             .Include(q => q.Carrier)
             .Where(q => !q.IsDeleted
+                        && q.Submission.EndorsingPolicyId == null
                         && q.EffectiveDate >= from
                         && q.EffectiveDate <= to)
             .ToListAsync(ct);
@@ -1145,7 +1146,7 @@ public class ReportService : IReportService
 
         var submissions = await Db.Set<Submission>()
             .Include(s => s.Agent)
-            .Where(s => !s.IsDeleted && s.CreatedAt >= fromDt && s.CreatedAt <= toDt)
+            .Where(s => !s.IsDeleted && s.EndorsingPolicyId == null && s.CreatedAt >= fromDt && s.CreatedAt <= toDt)
             .ToListAsync(ct);
 
         static int Pct(int num, int den) => den > 0 ? (int)Math.Round((decimal)num / den * 100) : 0;

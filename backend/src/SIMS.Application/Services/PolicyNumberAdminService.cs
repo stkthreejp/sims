@@ -161,7 +161,7 @@ public class PolicyNumberAdminService : IPolicyNumberAdminService
         var count = Math.Clamp(dto.Count, 1, 10);
         var numbers = Enumerable.Range(0, count)
             .Select(i => BuildBaseNumber(dto.Format, dto.NextNumber + i, dto.LineOfBusiness, dto.State, dto.CarrierName)
-                + BuildTermSuffix(dto.TermSuffixFormat, 1))
+                + BuildTermSuffix(dto.TermSuffixFormat, dto.FirstTermNumber))
             .ToList();
 
         return new PolicyNumberPreviewDto { Numbers = numbers };
@@ -185,6 +185,7 @@ public class PolicyNumberAdminService : IPolicyNumberAdminService
         if (!dto.Format.Contains("{SEQ", StringComparison.OrdinalIgnoreCase)) return Result.Failure("VALIDATION", "Number format must include {SEQ} or {SEQ:00000}.");
         if (dto.NextNumber < 1) return Result.Failure("VALIDATION", "Next number must be at least 1.");
         if (string.IsNullOrWhiteSpace(dto.TermSuffixFormat)) return Result.Failure("VALIDATION", "Term suffix format is required.");
+        if (dto.FirstTermNumber is not (0 or 1)) return Result.Failure("VALIDATION", "First term number must be 0 or 1.");
         return Result.Success();
     }
 
@@ -283,6 +284,7 @@ public class PolicyNumberAdminService : IPolicyNumberAdminService
         sequence.NextNumber = dto.NextNumber;
         sequence.ResetAnnually = dto.ResetAnnually;
         sequence.TermSuffixFormat = dto.TermSuffixFormat.Trim();
+        sequence.FirstTermNumber = dto.FirstTermNumber;
         sequence.RenewalBehavior = dto.RenewalBehavior;
         sequence.AllowManualOverride = dto.AllowManualOverride;
         sequence.IsActive = dto.IsActive;
@@ -311,6 +313,7 @@ public class PolicyNumberAdminService : IPolicyNumberAdminService
         NextNumber = sequence.NextNumber,
         ResetAnnually = sequence.ResetAnnually,
         TermSuffixFormat = sequence.TermSuffixFormat,
+        FirstTermNumber = sequence.FirstTermNumber,
         RenewalBehavior = sequence.RenewalBehavior,
         AllowManualOverride = sequence.AllowManualOverride,
         IsActive = sequence.IsActive,

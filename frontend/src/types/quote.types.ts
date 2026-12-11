@@ -107,6 +107,8 @@ export interface Quote {
   quoteNumber: string
   submissionId: string
   submissionNumber: string
+  /** Set when this quote is an endorsement draft for that policy (cannot be bound). */
+  endorsingPolicyId?: string | null
   insuredId: string
   insuredName: string
   programId: string | null

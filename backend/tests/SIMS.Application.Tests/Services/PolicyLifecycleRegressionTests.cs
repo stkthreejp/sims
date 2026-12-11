@@ -905,6 +905,7 @@ public class PolicyLifecycleRegressionTests
         Assert.NotNull(transaction.CompletedAt);
         Assert.Equal(transaction.ResultingPolicyVersionId, assembly.AssembledPolicyVersionId);
         Assert.Equal(transaction.Id, assembly.AssembledPolicyTransactionId);
+        Assert.Equal(new DateOnly(2026, 1, 5), assembly.AssembledIssuedDate);
         var history = await db.Set<PolicyTransactionStatusHistory>()
             .Where(h => h.PolicyTransactionId == transaction.Id)
             .OrderBy(h => h.ChangedAt)
@@ -2648,6 +2649,274 @@ public class PolicyLifecycleRegressionTests
         Assert.False(fixture.Policy.IsDeleted);
     }
 
+    // ── Endorsement drafts (copy → edit → re-rate → compare → issue) ─────────
+
+    private static async Task<(PolicyFixture Fixture, PolicyService Service, RecordingInvoicingService Invoicing, PolicyTransactionDto Draft)> StartDraftAsync(
+        ApplicationDbContext db, DateOnly effectiveDate)
+    {
+        var fixture = await SeedBoundPolicyAsync(db);
+        db.AddRange(
+            new SubmissionLocation { SubmissionId = fixture.Submission.Id, LocationNumber = 1, Address = "1 Mill Rd", City = "Macon", State = "GA" },
+            new SubmissionGLClassification { SubmissionId = fixture.Submission.Id, LocationNumber = 1, ClassCode = "97111", PremiumBasis = "Payroll", Exposure = 100000m },
+            new SubmissionGLCoverages { SubmissionId = fixture.Submission.Id, EachOccurrence = 1000000m, GeneralAggregate = 2000000m });
+        await db.SaveChangesAsync();
+        var invoicing = new RecordingInvoicingService();
+        var service = CreatePolicyService(db, invoicing);
+        var draft = await service.StartEndorsementDraftAsync(fixture.Policy.Id, new StartEndorsementDraftDto
+        {
+            EffectiveDate = effectiveDate,
+            EndorsementDescription = "Add payroll and additional insured",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(draft.IsSuccess, $"{draft.ErrorCode}: {draft.ErrorMessage}");
+        return (fixture, service, invoicing, draft.Value!);
+    }
+
+    private static async Task RateDraftAsync(ApplicationDbContext db, Guid draftQuoteId, Guid userId, decimal annualPremium)
+    {
+        db.Add(new QuoteRatingSnapshot
+        {
+            QuoteId = draftQuoteId,
+            RatingPlanVersionId = Guid.NewGuid(),
+            RatedById = userId,
+            RatedAt = DateTime.UtcNow.AddSeconds(5),
+            GrandTotalPremium = annualPremium,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_CopiesCurrentPolicyStateIntoHiddenWorkingCopy()
+    {
+        await using var db = CreateDb();
+        var (fixture, _, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+
+        Assert.NotNull(draft.EndorsementQuoteId);
+        Assert.Equal(PolicyTransactionStatus.Submitted, draft.Status);
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        Assert.Equal(QuoteStatus.Draft, draftQuote.Status);
+        Assert.Null(draftQuote.PolicyNumber);
+        Assert.Equal(fixture.Policy.EffectiveDate, draftQuote.EffectiveDate);
+        Assert.NotEqual(fixture.Submission.Id, draftQuote.SubmissionId);
+        var draftSubmission = await db.Set<Submission>().SingleAsync(s => s.Id == draftQuote.SubmissionId);
+        Assert.Equal(fixture.Policy.Id, draftSubmission.EndorsingPolicyId);
+        Assert.Equal(1, await db.Set<SubmissionLocation>().CountAsync(l => l.SubmissionId == draftSubmission.Id));
+        Assert.Equal(1, await db.Set<SubmissionGLClassification>().CountAsync(c => c.SubmissionId == draftSubmission.Id));
+        Assert.Equal(1, await db.Set<SubmissionGLCoverages>().CountAsync(c => c.SubmissionId == draftSubmission.Id));
+        Assert.Equal(1, await db.Set<PolicyVersion>().CountAsync(v => v.PolicyId == fixture.Policy.Id));
+
+        var preview = await CreatePolicyService(db, new RecordingInvoicingService())
+            .GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+        Assert.True(preview.IsSuccess);
+        Assert.Empty(preview.Value!.Changes);
+        Assert.Equal(0m, preview.Value.CalculatedPremiumChange);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_PreviewDiffsDraftAndProRatesAnnualChange()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        var classification = await db.Set<SubmissionGLClassification>().SingleAsync(c => c.SubmissionId == draftQuote.SubmissionId);
+        classification.Exposure = 150000m;
+        db.Add(new SubmissionAdditionalInterest { SubmissionId = draftQuote.SubmissionId, Name = "Georgia Pacific", LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, AdditionalInsured = true });
+        await db.SaveChangesAsync();
+        await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 1265m);
+
+        var result = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
+        var preview = result.Value!;
+        Assert.Equal(900m, preview.CurrentAnnualPremium);
+        Assert.Equal(1265m, preview.NewAnnualPremium);
+        Assert.Equal(365m, preview.AnnualPremiumChange);
+        Assert.Equal(365, preview.TermDays);
+        Assert.Equal(183, preview.RemainingDays);
+        Assert.Equal(183m, preview.CalculatedPremiumChange);
+        Assert.False(preview.RerateRequired);
+        var changed = Assert.Single(preview.Changes, c => c.Category == "GL classification");
+        Assert.Equal("Changed", changed.ChangeType);
+        var exposure = Assert.Single(changed.Fields);
+        Assert.Equal("100000", exposure.Before);
+        Assert.Equal("150000", exposure.After);
+        var added = Assert.Single(preview.Changes, c => c.Category == "Additional interest");
+        Assert.Equal("Added", added.ChangeType);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_IssueAppliesDraftCreatesVersionAndInvoicesProRata()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, invoicing, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        var classification = await db.Set<SubmissionGLClassification>().SingleAsync(c => c.SubmissionId == draftQuote.SubmissionId);
+        classification.Exposure = 150000m;
+        db.Add(new SubmissionAdditionalInterest { SubmissionId = draftQuote.SubmissionId, Name = "Georgia Pacific", LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, AdditionalInsured = true });
+        await db.SaveChangesAsync();
+        await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 1265m);
+        db.ChangeTracker.Clear();
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(issue.IsSuccess, $"{issue.ErrorCode}: {issue.ErrorMessage}");
+        Assert.Equal(183m, issue.Value!.PremiumChange);
+        var liveClass = await db.Set<SubmissionGLClassification>().SingleAsync(c => c.SubmissionId == fixture.Submission.Id && !c.IsDeleted);
+        Assert.Equal(150000m, liveClass.Exposure);
+        Assert.Equal("Georgia Pacific", (await db.Set<SubmissionAdditionalInterest>().SingleAsync(i => i.SubmissionId == fixture.Submission.Id && !i.IsDeleted)).Name);
+        var versions = await db.Set<PolicyVersion>().Where(v => v.PolicyId == fixture.Policy.Id).OrderBy(v => v.VersionNumber).ToListAsync();
+        Assert.Equal(2, versions.Count);
+        Assert.Equal(900m, versions[0].AnnualPremium);
+        Assert.Equal(1265m, versions[1].AnnualPremium);
+        Assert.Contains("150000", versions[1].ExposureSnapshotJson);
+        Assert.Contains("100000", versions[0].ExposureSnapshotJson);
+        var policy = await db.Set<Policy>().SingleAsync(p => p.Id == fixture.Policy.Id);
+        Assert.Equal(1083m, policy.PremiumAmount);
+        Assert.Equal(1183m, policy.TotalPremium);
+        var invoice = Assert.Single(invoicing.BindRequests);
+        Assert.Equal(183m, invoice.GrossPremium);
+        Assert.True(invoice.IsEndorsement);
+        Assert.Equal(QuoteStatus.Bound, (await db.Set<Quote>().SingleAsync(q => q.Id == draftQuote.Id)).Status);
+        var txn = await db.Set<PolicyTransaction>().SingleAsync(t => t.Id == draft.Id);
+        Assert.Contains("Georgia Pacific", txn.EndorsementChangesJson);
+
+        var after = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+        Assert.True(after.IsSuccess);
+        Assert.Equal(2, after.Value!.Changes.Count);
+        Assert.Equal(183m, after.Value.CalculatedPremiumChange);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_RequiresRerateWhenDraftChangedAfterRating()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        db.Add(new QuoteRatingSnapshot { QuoteId = fixture.Quote.Id, RatingPlanVersionId = Guid.NewGuid(), RatedById = fixture.UserId, RatedAt = DateTime.UtcNow.AddDays(-30), GrandTotalPremium = 900m, IsBoundSnapshot = true });
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        var classification = await db.Set<SubmissionGLClassification>().SingleAsync(c => c.SubmissionId == draftQuote.SubmissionId);
+        classification.Exposure = 150000m;
+        await db.SaveChangesAsync();
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(issue.IsSuccess);
+        Assert.Equal("RERATE_REQUIRED", issue.ErrorCode);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_BlocksReturnPremiumAndRequiresReasonForOverride()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, invoicing, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        var classification = await db.Set<SubmissionGLClassification>().SingleAsync(c => c.SubmissionId == draftQuote.SubmissionId);
+        classification.Exposure = 50000m;
+        await db.SaveChangesAsync();
+        await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 535m);
+
+        var blocked = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+        Assert.False(blocked.IsSuccess);
+        Assert.Equal("RETURN_PREMIUM_ENDORSEMENT_ACCOUNTING_REQUIRED", blocked.ErrorCode);
+
+        var noReason = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto { PremiumChange = 0m }, UserAccessScope.All(fixture.UserId));
+        Assert.False(noReason.IsSuccess);
+        Assert.Equal("OVERRIDE_REASON_REQUIRED", noReason.ErrorCode);
+        Assert.Empty(invoicing.BindRequests);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_OnlyOneOpenDraftAndDiscardWithdrawsIt()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+
+        var second = await service.StartEndorsementDraftAsync(fixture.Policy.Id, new StartEndorsementDraftDto { EffectiveDate = new DateOnly(2026, 8, 1) }, UserAccessScope.All(fixture.UserId));
+        Assert.Equal("DRAFT_ALREADY_OPEN", second.ErrorCode);
+
+        var discard = await service.DiscardEndorsementDraftAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+        Assert.True(discard.IsSuccess, $"{discard.ErrorCode}: {discard.ErrorMessage}");
+        Assert.Equal(PolicyTransactionStatus.Withdrawn, discard.Value!.Status);
+        Assert.True((await db.Set<Quote>().IgnoreQueryFilters().SingleAsync(q => q.Id == draft.EndorsementQuoteId)).IsDeleted);
+
+        var third = await service.StartEndorsementDraftAsync(fixture.Policy.Id, new StartEndorsementDraftDto { EffectiveDate = new DateOnly(2026, 8, 1) }, UserAccessScope.All(fixture.UserId));
+        Assert.True(third.IsSuccess, $"{third.ErrorCode}: {third.ErrorMessage}");
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_IssueGeneratesDocLibraryEndorsementDocument()
+    {
+        await using var db = CreateDb();
+        var (fixture, _, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        var template = new DocumentTemplate
+        {
+            Id = Guid.NewGuid(),
+            Name = "GL Policy Change Endorsement",
+            EntityType = TemplateEntityType.Policy,
+            Kind = DocumentTemplateKind.Document,
+            HtmlContent = "<p>{{Endorsement.Number}}</p>{{#EndorsementChanges}}<p>{{Item}}</p>{{/EndorsementChanges}}",
+            CreatedById = fixture.UserId,
+            IsActive = true,
+        };
+        db.Add(template);
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        db.Add(new SubmissionAdditionalInterest { SubmissionId = draftQuote.SubmissionId, Name = "Georgia Pacific", LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, AdditionalInsured = true });
+        await db.SaveChangesAsync();
+        var documents = new RecordingDocumentGenerationService(db);
+        var service = CreatePolicyService(db, new RecordingInvoicingService(), documentGeneration: documents);
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(issue.IsSuccess, $"{issue.ErrorCode}: {issue.ErrorMessage}");
+        Assert.Equal(0m, issue.Value!.PremiumChange);
+        Assert.Equal(template.Id, documents.GeneratedTemplateId);
+        Assert.Equal(draft.Id, documents.GeneratedPolicyTransactionId);
+        Assert.Equal(DocumentType.Endorsement, (await db.Set<Attachment>().SingleAsync(a => a.PolicyTransactionId == draft.Id)).DocumentType);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_RatingThatTouchesDraftQuoteDoesNotDemandAnotherRerate()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        db.Add(new QuoteRatingSnapshot { QuoteId = fixture.Quote.Id, RatingPlanVersionId = Guid.NewGuid(), RatedById = fixture.UserId, RatedAt = DateTime.UtcNow.AddDays(-30), GrandTotalPremium = 900m, IsBoundSnapshot = true });
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        db.Add(new SubmissionAdditionalInterest { SubmissionId = draftQuote.SubmissionId, Name = "Georgia Pacific", LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, AdditionalInsured = true });
+        await db.SaveChangesAsync();
+        await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 950m);
+        // The rater updates the quote right after writing the snapshot.
+        draftQuote.PremiumAmount = 950m;
+        await db.SaveChangesAsync();
+        draftQuote.UpdatedAt = DateTime.UtcNow.AddMinutes(1);
+        await db.SaveChangesAsync();
+
+        var preview = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(preview.IsSuccess);
+        Assert.False(preview.Value!.RerateRequired);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_DefaultDocumentPrefersPolicyChangesTemplate()
+    {
+        await using var db = CreateDb();
+        var (fixture, _, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        DocumentTemplate Template(string name) => new()
+        {
+            Id = Guid.NewGuid(), Name = name, EntityType = TemplateEntityType.Policy, Kind = DocumentTemplateKind.Document,
+            HtmlContent = "<p>x</p>", CreatedById = fixture.UserId, IsActive = true,
+        };
+        var schedule = Template("GL Optional Endorsement Schedule - OPTEND-SCHED 08 26");
+        var policyChanges = Template("IL 12 01 Policy Changes Endorsement");
+        db.AddRange(schedule, policyChanges);
+        await db.SaveChangesAsync();
+        var documents = new RecordingDocumentGenerationService(db);
+        var service = CreatePolicyService(db, new RecordingInvoicingService(), documentGeneration: documents);
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(issue.IsSuccess, $"{issue.ErrorCode}: {issue.ErrorMessage}");
+        Assert.Equal(policyChanges.Id, documents.GeneratedTemplateId);
+    }
+
     private static ApplicationDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -3195,12 +3464,14 @@ public class PolicyLifecycleRegressionTests
         public bool WasCalled { get; private set; }
         public Guid? AssembledPolicyVersionId { get; private set; }
         public Guid? AssembledPolicyTransactionId { get; private set; }
+        public DateOnly? AssembledIssuedDate { get; private set; }
 
-        public Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null)
+        public Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null, DateOnly? issuedDate = null)
         {
             WasCalled = true;
             AssembledPolicyVersionId = policyVersionId;
             AssembledPolicyTransactionId = policyTransactionId;
+            AssembledIssuedDate = issuedDate;
             return Task.FromResult(Result<GeneratedDocumentDto>.Success(DocumentResult()));
         }
 

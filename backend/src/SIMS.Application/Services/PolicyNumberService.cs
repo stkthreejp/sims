@@ -25,6 +25,11 @@ public class PolicyNumberService : IPolicyNumberService
 
         var policyEffectiveDate = effectiveDate ?? quote.EffectiveDate;
         var state = quote.Submission?.Insured?.State?.Trim().ToUpperInvariant();
+
+        var renewal = await TryGenerateRenewalNumberAsync(quote, assignedById);
+        if (renewal != null)
+            return renewal;
+
         var assignment = await FindAssignmentAsync(quote.ProgramId, quote.CarrierId, quote.LineOfBusiness, state);
 
         if (assignment == null)
@@ -58,7 +63,7 @@ public class PolicyNumberService : IPolicyNumberService
             var sequenceValue = sequence.NextNumber;
             var baseNumber = BuildBaseNumber(sequence.Format, sequenceValue, quote, state, policyEffectiveDate);
             var termNumber = 1;
-            var fullNumber = baseNumber + BuildTermSuffix(sequence.TermSuffixFormat, termNumber);
+            var fullNumber = baseNumber + BuildTermSuffix(sequence.TermSuffixFormat, DisplayTermNumber(sequence, termNumber));
 
             sequence.NextNumber++;
 
@@ -93,6 +98,68 @@ public class PolicyNumberService : IPolicyNumberService
                 await transaction.DisposeAsync();
         }
     }
+
+    /// <summary>
+    /// A renewal of a numbered policy keeps the prior base number and steps the term suffix when
+    /// the prior policy's sequence uses CopyBaseAndIncrementTermSuffix. Returns null when the quote
+    /// is not a renewal or the sequence asks for a new number.
+    /// </summary>
+    private async Task<Result<PolicyNumberGenerationResult>?> TryGenerateRenewalNumberAsync(Quote quote, Guid assignedById)
+    {
+        var priorPolicyId = await _db.Set<PolicyTransaction>()
+            .Where(t => t.RenewalQuoteId == quote.Id && t.TransactionType == TransactionType.Renewal && !t.IsDeleted)
+            .Select(t => (Guid?)t.PolicyId)
+            .FirstOrDefaultAsync();
+        if (priorPolicyId == null)
+            return null;
+
+        var prior = await _db.Set<Policy>()
+            .Where(p => p.Id == priorPolicyId.Value)
+            .Select(p => new { p.BasePolicyNumber, p.PolicyTermNumber, p.PolicyNumberSequenceId, p.PolicyNumberAssignmentId })
+            .FirstOrDefaultAsync();
+        if (prior?.PolicyNumberSequenceId == null || string.IsNullOrWhiteSpace(prior.BasePolicyNumber))
+            return null;
+
+        var sequence = await _db.Set<PolicyNumberSequence>()
+            .FirstOrDefaultAsync(s => s.Id == prior.PolicyNumberSequenceId.Value);
+        if (sequence == null || sequence.RenewalBehavior != PolicyNumberRenewalBehavior.CopyBaseAndIncrementTermSuffix)
+            return null;
+
+        var sequenceValue = await _db.Set<PolicyNumberSequenceUsage>()
+            .Where(u => u.PolicyNumberSequenceId == sequence.Id && u.BasePolicyNumber == prior.BasePolicyNumber)
+            .OrderBy(u => u.TermNumber)
+            .Select(u => u.SequenceValue)
+            .FirstOrDefaultAsync();
+        var termNumber = prior.PolicyTermNumber + 1;
+        var fullNumber = prior.BasePolicyNumber + BuildTermSuffix(sequence.TermSuffixFormat, DisplayTermNumber(sequence, termNumber));
+
+        _db.Set<PolicyNumberSequenceUsage>().Add(new PolicyNumberSequenceUsage
+        {
+            PolicyNumberSequenceId = sequence.Id,
+            PolicyNumberAssignmentId = prior.PolicyNumberAssignmentId,
+            QuoteId = quote.Id,
+            BasePolicyNumber = prior.BasePolicyNumber,
+            FullPolicyNumber = fullNumber,
+            SequenceValue = sequenceValue,
+            TermNumber = termNumber,
+            AssignedById = assignedById,
+            AssignedAt = DateTime.UtcNow,
+        });
+        await _db.SaveChangesAsync();
+
+        return Result<PolicyNumberGenerationResult>.Success(new PolicyNumberGenerationResult(
+            fullNumber,
+            prior.BasePolicyNumber,
+            termNumber,
+            sequence.Id,
+            prior.PolicyNumberAssignmentId,
+            sequenceValue));
+    }
+
+    // PolicyTermNumber stays 1-based (1 = new business); the suffix shows it offset by the
+    // sequence's FirstTermNumber, so a sequence starting at 0 prints -00, -01, -02...
+    private static int DisplayTermNumber(PolicyNumberSequence sequence, int termNumber)
+        => sequence.FirstTermNumber + termNumber - 1;
 
     private async Task<PolicyNumberAssignment?> FindAssignmentAsync(Guid? programConfigurationId, Guid carrierId, PolicyLineOfBusiness lob, string? state)
     {

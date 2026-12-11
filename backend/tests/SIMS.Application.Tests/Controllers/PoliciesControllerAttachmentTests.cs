@@ -144,6 +144,9 @@ public class PoliciesControllerAttachmentTests
         public Task<Result<GeneratedDocumentDto>> GenerateIssuancePacketPreviewAsync(Guid policyId, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyDto>> IssueAsync(Guid policyId, IssuePolicyDto dto, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<VoidTestBindResultDto>> VoidTestBindAsync(Guid policyId, VoidTestBindDto dto, UserAccessScope access, bool isAdmin) => throw new NotImplementedException();
+        public Task<Result<PolicyTransactionDto>> StartEndorsementDraftAsync(Guid policyId, StartEndorsementDraftDto dto, UserAccessScope access) => throw new NotImplementedException();
+        public Task<Result<EndorsementPreviewDto>> GetEndorsementPreviewAsync(Guid policyId, Guid txnId, UserAccessScope access) => throw new NotImplementedException();
+        public Task<Result<PolicyTransactionDto>> DiscardEndorsementDraftAsync(Guid policyId, Guid txnId, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyTransactionDto>> AddEndorsementAsync(Guid policyId, CreateEndorsementDto dto, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyTransactionDto>> IssueEndorsementAsync(Guid policyId, Guid txnId, IssueEndorsementDto dto, UserAccessScope access, IReadOnlyCollection<string>? currentUserPermissions = null) => throw new NotImplementedException();
         public Task<Result<QuoteDto>> CreateRenewalQuoteAsync(Guid policyId, UserAccessScope access) => throw new NotImplementedException();

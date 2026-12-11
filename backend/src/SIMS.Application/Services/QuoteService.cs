@@ -61,7 +61,7 @@ public class QuoteService : IQuoteService
             .Include(qt => qt.Submission).ThenInclude(s => s.Insured)
             .Include(qt => qt.Program)
             .Include(qt => qt.Carrier)
-            .Where(qt => !qt.IsDeleted)
+            .Where(qt => !qt.IsDeleted && qt.Submission.EndorsingPolicyId == null)
             .ForAccessScope(access)
             .AsQueryable();
 
@@ -117,7 +117,7 @@ public class QuoteService : IQuoteService
             .Include(qt => qt.Submission).ThenInclude(s => s.Insured)
             .Include(qt => qt.Program)
             .Include(qt => qt.Carrier)
-            .Where(qt => qt.Submission.InsuredId == insuredId && qt.Status == QuoteStatus.Bound && !qt.IsDeleted)
+            .Where(qt => qt.Submission.InsuredId == insuredId && qt.Status == QuoteStatus.Bound && !qt.IsDeleted && qt.Submission.EndorsingPolicyId == null)
             .OrderByDescending(qt => qt.BoundDate)
             .ToListAsync();
 
@@ -410,6 +410,8 @@ public class QuoteService : IQuoteService
         // Fail-closed identity/path/re-rate guards (WS5-R Batch 1, A1.4/A1.5).
         if (quote.Submission == null)
             return Result<QuoteDto>.Failure("NOT_FOUND", "Quote submission not found.");
+        if (quote.Submission.EndorsingPolicyId != null)
+            return Result<QuoteDto>.Failure("ENDORSEMENT_DRAFT_NOT_BINDABLE", "This quote is an endorsement draft. Issue it from the policy's endorsement instead of binding it.");
         if (quote.ProgramId == null)
             return Result<QuoteDto>.Failure("PROGRAM_REQUIRED", "A program is required to bind this quote.");
 
@@ -1012,6 +1014,7 @@ public class QuoteService : IQuoteService
             QuoteNumber = qt.QuoteNumber,
             SubmissionId = qt.SubmissionId,
             SubmissionNumber = qt.Submission?.SubmissionNumber ?? "",
+            EndorsingPolicyId = qt.Submission?.EndorsingPolicyId,
             InsuredId = qt.Submission?.InsuredId ?? Guid.Empty,
             InsuredName = qt.Submission?.Insured?.DisplayName ?? "",
             ProgramId = qt.ProgramId,
