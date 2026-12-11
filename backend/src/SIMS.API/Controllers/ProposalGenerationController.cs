@@ -15,37 +15,44 @@ public class ProposalGenerationController : ControllerBase
     public ProposalGenerationController(IProposalGenerationService service) => _service = service;
     private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+    // The "inland-marine/…" routes are kept so older links keep working; every line of
+    // business now uses the same template-driven proposal.
+
+    [HttpGet("html")]
     [HttpGet("inland-marine/html")]
-    public async Task<IActionResult> GetInlandMarineHtml(Guid quoteId)
+    public async Task<IActionResult> GetHtml(Guid quoteId)
     {
-        var result = await _service.GenerateInlandMarineHtmlAsync(quoteId);
+        var result = await _service.GenerateHtmlAsync(quoteId);
         return result.IsSuccess
             ? Content(result.Value!, "text/html; charset=utf-8")
             : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpPost("html")]
     [HttpPost("inland-marine/html")]
-    public async Task<IActionResult> SaveInlandMarineHtml(Guid quoteId)
+    public async Task<IActionResult> SaveHtml(Guid quoteId)
     {
-        var result = await _service.SaveInlandMarineHtmlAsync(quoteId, CurrentUserId);
+        var result = await _service.SaveHtmlAsync(quoteId, CurrentUserId);
         return result.IsSuccess
             ? Ok(result.Value)
             : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpPost("pdf")]
     [HttpPost("inland-marine/pdf")]
-    public async Task<IActionResult> SaveInlandMarinePdf(Guid quoteId)
+    public async Task<IActionResult> SavePdf(Guid quoteId)
     {
-        var result = await _service.SaveInlandMarinePdfAsync(quoteId, CurrentUserId);
+        var result = await _service.SavePdfAsync(quoteId, CurrentUserId);
         return result.IsSuccess
             ? Ok(result.Value)
             : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpPost("send-draft")]
     [HttpPost("inland-marine/send-draft")]
-    public async Task<IActionResult> CreateInlandMarineSendDraft(Guid quoteId)
+    public async Task<IActionResult> CreateSendDraft(Guid quoteId)
     {
-        var result = await _service.CreateInlandMarineSendDraftAsync(quoteId, CurrentUserId);
+        var result = await _service.CreateSendDraftAsync(quoteId, CurrentUserId);
         return result.IsSuccess
             ? Ok(result.Value)
             : BadRequest(new { result.ErrorCode, result.ErrorMessage });

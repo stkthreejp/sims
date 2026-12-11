@@ -30,9 +30,4 @@
     <ProjectReference Include="..\SIMS.Application\SIMS.Application.csproj" />
     <ProjectReference Include="..\SIMS.Domain\SIMS.Domain.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Include="Templates\**\*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
 </Project>
