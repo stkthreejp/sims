@@ -30,3 +30,35 @@ export async function getXeroStatus(): Promise<SyncStatus> {
   const { data } = await apiClient.get<SyncStatus>('/billing/xero/status')
   return data
 }
+
+export interface XeroAccountMapping {
+  ledgerAccountId: number
+  internalCode: string
+  label: string
+  accountType: string
+  xeroAccountCode: string | null
+}
+
+export interface XeroChartAccount {
+  accountId: string
+  code: string
+  name: string
+  type: string
+  taxType: string | null
+  status: string
+}
+
+export async function getXeroAccountMappings(): Promise<XeroAccountMapping[]> {
+  const { data } = await apiClient.get<XeroAccountMapping[]>('/billing/xero/mappings')
+  return data
+}
+
+export async function setXeroAccountMapping(ledgerAccountId: number, xeroAccountCode: string | null): Promise<XeroAccountMapping> {
+  const { data } = await apiClient.put<XeroAccountMapping>(`/billing/xero/mappings/${ledgerAccountId}`, { xeroAccountCode })
+  return data
+}
+
+export async function getXeroChartOfAccounts(): Promise<XeroChartAccount[]> {
+  const { data } = await apiClient.get<XeroChartAccount[]>('/billing/xero/accounts')
+  return data
+}

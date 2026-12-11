@@ -100,6 +100,7 @@ const DisbursementsPage = lazy(() => import('@/pages/billing/DisbursementsPage')
 const StatementReconciliationPage = lazy(() => import('@/pages/billing/StatementReconciliationPage').then((m) => ({ default: m.StatementReconciliationPage })))
 const ActivityPage = lazy(() => import('@/pages/billing/ActivityPage').then((m) => ({ default: m.ActivityPage })))
 const PeriodClosePage = lazy(() => import('@/pages/billing/PeriodClosePage').then((m) => ({ default: m.PeriodClosePage })))
+const XeroAccountMapPage = lazy(() => import('@/pages/billing/XeroAccountMapPage').then((m) => ({ default: m.XeroAccountMapPage })))
 const SyncHealthPage = lazy(() => import('@/pages/billing/SyncHealthPage').then((m) => ({ default: m.SyncHealthPage })))
 const ReportsPage = lazy(() => import('@/pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 const BordereauxWorkbenchPage = lazy(() => import('@/pages/reports/BordereauxWorkbenchPage').then((m) => ({ default: m.BordereauxWorkbenchPage })))
@@ -315,6 +316,7 @@ export default function App() {
               <Route path="/billing/activity" element={withAllPermissions([Permissions.NavBilling, Permissions.AccountingManage], <ActivityPage />)} />
               <Route path="/billing/period-close" element={withAllPermissions([Permissions.NavBilling, Permissions.AccountingManage], <PeriodClosePage />)} />
               <Route path="/billing/sync-health" element={withAllPermissions([Permissions.NavBilling, Permissions.AccountingManage], <SyncHealthPage />)} />
+              <Route path="/billing/xero-account-map" element={withAllPermissions([Permissions.NavBilling, Permissions.AccountingManage], <XeroAccountMapPage />)} />
               <Route path="/reports" element={withAllPermissions([Permissions.NavReports, Permissions.ReportsView], <ReportsPage />)} />
               <Route path="/reports/bordereaux" element={withAllPermissions([Permissions.NavReports, Permissions.AccountingAdmin], <BordereauxWorkbenchPage />)} />
               <Route path="/claims" element={withPermission(Permissions.ClaimsView, <ClaimsPage />)} />
