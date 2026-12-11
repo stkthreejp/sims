@@ -93,7 +93,7 @@ export function InsuredCreatePage() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Address</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Mailing Address</label>
           {/* Hidden field keeps RHF aware of the value; AddressAutocomplete drives the display */}
           <input type="hidden" {...register('addressLine1', { required: 'Required' })} />
           <AddressAutocomplete
