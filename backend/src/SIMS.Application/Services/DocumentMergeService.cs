@@ -85,11 +85,15 @@ public class DocumentMergeService : IDocumentMergeService
                 return string.Empty;
 
             var body = match.Groups["body"].Value;
-            var mergedRows = rows.Select(row =>
+            var mergedRows = rows.Select((row, index) =>
             {
                 var rowData = new DocumentMergeData();
                 foreach (var (key, value) in data.Values)
                     rowData.Values[key] = value;
+                // Every repeat row gets its position, so templates can number rows
+                // ({{RowNumber}} = 1, 2, 3 … ; {{RowNumber2}} = 01, 02, 03 …).
+                rowData.Values["RowNumber"] = index + 1;
+                rowData.Values["RowNumber2"] = (index + 1).ToString("00", CultureInfo.InvariantCulture);
                 foreach (var (key, value) in row)
                     rowData.Values[key] = value;
 
@@ -127,6 +131,8 @@ public class DocumentMergeService : IDocumentMergeService
         return format.Trim().ToLowerInvariant() switch
         {
             "currency" => value.ToString("C2", CultureInfo.GetCultureInfo("en-US")),
+            "currency0" => value.ToString("C0", CultureInfo.GetCultureInfo("en-US")),
+            "number0" => value.ToString("N0", CultureInfo.GetCultureInfo("en-US")),
             "number" => value.ToString("N2", CultureInfo.GetCultureInfo("en-US")),
             "percent" => value.ToString("P2", CultureInfo.GetCultureInfo("en-US")),
             _ => value.ToString(format, CultureInfo.InvariantCulture),
@@ -141,6 +147,7 @@ public class DocumentMergeService : IDocumentMergeService
         if (format.Equals("number", StringComparison.OrdinalIgnoreCase))
             return Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString("N0", CultureInfo.GetCultureInfo("en-US"));
 
-        return Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(format, CultureInfo.InvariantCulture);
+        // Named formats (currency, currency0, percent …) mean the same for whole numbers.
+        return FormatDecimal(Convert.ToDecimal(value, CultureInfo.InvariantCulture), format);
     }
 }

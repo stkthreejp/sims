@@ -1176,8 +1176,8 @@ export function QuoteDetailPage() {
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Failed to update quote status'),
   })
 
-  const previewInlandMarineProposalMutation = useMutation({
-    mutationFn: () => documentGenerationApi.getInlandMarineProposalHtml(quoteId!),
+  const previewProposalMutation = useMutation({
+    mutationFn: () => documentGenerationApi.getProposalHtml(quoteId!),
     onSuccess: (html) => {
       const blob = new Blob([html], { type: 'text/html' })
       const url = URL.createObjectURL(blob)
@@ -1187,8 +1187,8 @@ export function QuoteDetailPage() {
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Failed to generate proposal preview'),
   })
 
-  const saveInlandMarineProposalMutation = useMutation({
-    mutationFn: () => documentGenerationApi.saveInlandMarineProposalPdf(quoteId!),
+  const saveProposalMutation = useMutation({
+    mutationFn: () => documentGenerationApi.saveProposalPdf(quoteId!),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['quote-attachments', quoteId] })
       window.open(data.url, '_blank', 'noopener,noreferrer')
@@ -1197,8 +1197,8 @@ export function QuoteDetailPage() {
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Failed to generate proposal'),
   })
 
-  const sendInlandMarineProposalDraftMutation = useMutation({
-    mutationFn: () => documentGenerationApi.createInlandMarineProposalSendDraft(quoteId!),
+  const sendProposalDraftMutation = useMutation({
+    mutationFn: () => documentGenerationApi.createProposalSendDraft(quoteId!),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['quote-attachments', quoteId] })
       qc.invalidateQueries({ queryKey: ['quote-outbound-communications', quoteId] })
@@ -1258,10 +1258,8 @@ export function QuoteDetailPage() {
   const hasSelectedPolicyForms = includedPolicyFormCount > 0
   const canReduce = quote.status !== 'Bound' && quote.status !== 'Cancelled' && quote.status !== 'Expired' && canCreatePolicies && !quote.commissionOverride
   const hasRatedPremium = !!ratingSnapshot && ratingSnapshot.grandTotalPremium > 0
-  const canGenerateInlandMarineProposal = quote.lineOfBusiness === 'InlandMarine' && hasRatedPremium && hasSelectedPolicyForms
-  const proposalUnavailableReason = quote.lineOfBusiness !== 'InlandMarine'
-    ? null
-    : !hasRatedPremium
+  const canGenerateProposal = hasRatedPremium && hasSelectedPolicyForms
+  const proposalUnavailableReason = !hasRatedPremium
       ? 'Rate the quote before generating a proposal.'
       : !hasSelectedPolicyForms
         ? 'Select policy forms before generating or sending a proposal.'
@@ -1375,15 +1373,15 @@ export function QuoteDetailPage() {
             <Btn variant={showRating ? 'primary' : 'outline'} onClick={() => setShowRating((v) => !v)}>
               <Calculator className="h-3.5 w-3.5" /> Rate
             </Btn>
-            {(canGenerateInlandMarineProposal || proposalUnavailableReason) && (
+            {(canGenerateProposal || proposalUnavailableReason) && (
               <MenuButton label={<><FileText className="h-3.5 w-3.5" /> Proposal</>}>
-                <MenuItem onClick={() => previewInlandMarineProposalMutation.mutate()} disabled={!canGenerateInlandMarineProposal || previewInlandMarineProposalMutation.isPending}>
+                <MenuItem onClick={() => previewProposalMutation.mutate()} disabled={!canGenerateProposal || previewProposalMutation.isPending}>
                   <FileText className="h-3.5 w-3.5" /> Preview
                 </MenuItem>
-                <MenuItem onClick={() => saveInlandMarineProposalMutation.mutate()} disabled={!canGenerateInlandMarineProposal || saveInlandMarineProposalMutation.isPending}>
+                <MenuItem onClick={() => saveProposalMutation.mutate()} disabled={!canGenerateProposal || saveProposalMutation.isPending}>
                   <Download className="h-3.5 w-3.5" /> Generate & file PDF
                 </MenuItem>
-                <MenuItem onClick={() => sendInlandMarineProposalDraftMutation.mutate()} disabled={!canGenerateInlandMarineProposal || sendInlandMarineProposalDraftMutation.isPending}>
+                <MenuItem onClick={() => sendProposalDraftMutation.mutate()} disabled={!canGenerateProposal || sendProposalDraftMutation.isPending}>
                   <FileOutput className="h-3.5 w-3.5" /> Send proposal
                 </MenuItem>
                 {proposalUnavailableReason && (

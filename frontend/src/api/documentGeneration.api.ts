@@ -34,23 +34,24 @@ export const documentGenerationApi = {
   generate: (data: GenerateDocumentRequest) =>
     apiClient.post<GenerateDocumentResponse>('/document-generation', data).then((r) => r.data),
 
-  getInlandMarineProposalHtml: (quoteId: string) =>
+  // Proposals use the Doc Library template set up for the quote's program / carrier / line / state.
+  getProposalHtml: (quoteId: string) =>
     apiClient
-      .get<string>(`/quotes/${quoteId}/proposal/inland-marine/html`, { responseType: 'text' as any })
+      .get<string>(`/quotes/${quoteId}/proposal/html`, { responseType: 'text' as any })
       .then((r) => r.data),
 
-  saveInlandMarineProposalHtml: (quoteId: string) =>
+  saveProposalHtml: (quoteId: string) =>
     apiClient
-      .post<GenerateDocumentResponse>(`/quotes/${quoteId}/proposal/inland-marine/html`)
+      .post<GenerateDocumentResponse>(`/quotes/${quoteId}/proposal/html`)
       .then((r) => r.data),
 
-  saveInlandMarineProposalPdf: (quoteId: string) =>
+  saveProposalPdf: (quoteId: string) =>
     apiClient
-      .post<GenerateDocumentResponse>(`/quotes/${quoteId}/proposal/inland-marine/pdf`)
+      .post<GenerateDocumentResponse>(`/quotes/${quoteId}/proposal/pdf`)
       .then((r) => r.data),
 
-  createInlandMarineProposalSendDraft: (quoteId: string) =>
+  createProposalSendDraft: (quoteId: string) =>
     apiClient
-      .post<ProposalSendDraftResponse>(`/quotes/${quoteId}/proposal/inland-marine/send-draft`)
+      .post<ProposalSendDraftResponse>(`/quotes/${quoteId}/proposal/send-draft`)
       .then((r) => r.data),
 }

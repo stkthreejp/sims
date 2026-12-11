@@ -18,7 +18,7 @@ namespace SIMS.Application.Tests.Services;
 public class ProposalGenerationServiceSelectionTests
 {
     [Fact]
-    public async Task GenerateInlandMarineHtmlAsync_UsesConfiguredProposalAndAppendsStateNotice()
+    public async Task GenerateHtmlAsync_UsesConfiguredProposalAndAppendsStateNotice()
     {
         await using var db = CreateDb();
         var user = new User
@@ -124,7 +124,7 @@ public class ProposalGenerationServiceSelectionTests
             ]));
         var service = CreateService(db, configurationService);
 
-        var result = await service.GenerateInlandMarineHtmlAsync(quote.Id);
+        var result = await service.GenerateHtmlAsync(quote.Id);
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Equal(quote.Id, configurationService.ResolvedQuoteId);
