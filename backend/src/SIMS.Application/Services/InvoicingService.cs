@@ -231,7 +231,10 @@ public class InvoicingService : IInvoicingService
         return Result<InvoiceDetailDto>.Success(await LoadDetailAsync(invoice.Id, ct));
     }
 
-    public async Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(CancellationToken ct = default)
+        => GetInvoicesAsync(null, ct);
+
+    public async Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(Guid? policyId, CancellationToken ct = default)
     {
         var rows = await (
             from invoice in Db.Set<Invoice>()
@@ -239,6 +242,9 @@ public class InvoicingService : IInvoicingService
             from txn in txnGroup.DefaultIfEmpty()
             join version in Db.Set<PolicyVersion>() on invoice.PolicyVersionId equals version.Id into versionGroup
             from version in versionGroup.DefaultIfEmpty()
+            where policyId == null
+                || (txn != null && txn.PolicyId == policyId)
+                || (version != null && version.PolicyId == policyId)
             orderby invoice.InvoiceDate descending, invoice.Id descending
             select new { invoice, txn, version }
         ).ToListAsync(ct);

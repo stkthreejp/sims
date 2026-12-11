@@ -2240,7 +2240,7 @@ function EndorsementCompareModal({
                       <td>
                         {c.fields.map((f) => (
                           <div key={f.field} className="text-[12px]">
-                            <span style={{ color: 'var(--ink-3)' }}>{f.field}:</span>{' '}
+                            {f.field !== 'Details' && <><span style={{ color: 'var(--ink-3)' }}>{f.field}:</span>{' '}</>}
                             {c.changeType === 'Changed'
                               ? <>{f.before ?? '—'} → <strong>{f.after ?? '—'}</strong></>
                               : <>{f.after ?? f.before}</>}
