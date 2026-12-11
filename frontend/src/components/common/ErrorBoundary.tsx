@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { isStaleChunkError, reloadForStaleChunk } from '@/lib/staleChunkReload'
 
 interface Props {
   children: ReactNode
@@ -18,6 +19,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // A page chunk from an older deploy is gone: reload to load the new build.
+    if (isStaleChunkError(error) && reloadForStaleChunk()) return
+    console.error('[ErrorBoundary]', error, info.componentStack)
   }
 
   componentDidUpdate(prev: Props) {
