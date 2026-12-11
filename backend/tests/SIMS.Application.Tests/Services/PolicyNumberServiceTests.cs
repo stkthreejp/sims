@@ -216,6 +216,108 @@ public class PolicyNumberServiceTests
         Assert.Equal("POLICY_NUMBER_EXISTS", result.ErrorCode);
     }
 
+    [Fact]
+    public async Task GenerateForBindAsync_StartsNewBusinessAtZeroWhenSequenceSaysSo()
+    {
+        await using var db = CreateDb();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Lloyd's of London - DALE" };
+        var quote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, new DateOnly(2027, 1, 1));
+        var sequence = CreateSequence("LloydsGL", "LLY-GL-{YY}-{SEQ:00000}", 2);
+        sequence.FirstTermNumber = 0;
+        var assignment = CreateAssignment(sequence, carrier, PolicyLineOfBusiness.GeneralLiability, null);
+        db.AddRange(carrier, quote.Submission.Insured, quote.Submission, quote, sequence, assignment);
+        await db.SaveChangesAsync();
+
+        var result = await new PolicyNumberService(db).GenerateForBindAsync(quote, Guid.NewGuid());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("LLY-GL-27-00002-00", result.Value!.PolicyNumber);
+        Assert.Equal(1, result.Value.TermNumber);
+    }
+
+    [Theory]
+    [InlineData(0, "LLY-GL-26-00002-01")]
+    [InlineData(1, "LLY-GL-26-00002-02")]
+    public async Task GenerateForBindAsync_RenewalKeepsBaseNumberAndStepsTermSuffix(int firstTermNumber, string expected)
+    {
+        await using var db = CreateDb();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Lloyd's of London - DALE" };
+        var sequence = CreateSequence("LloydsGL", "LLY-GL-{YY}-{SEQ:00000}", 9);
+        sequence.FirstTermNumber = firstTermNumber;
+        var assignment = CreateAssignment(sequence, carrier, PolicyLineOfBusiness.GeneralLiability, null);
+        var priorPolicy = new Policy
+        {
+            Id = Guid.NewGuid(),
+            PolicyNumber = "LLY-GL-26-00002-0" + firstTermNumber,
+            BasePolicyNumber = "LLY-GL-26-00002",
+            PolicyTermNumber = 1,
+            PolicyNumberSequenceId = sequence.Id,
+            PolicyNumberAssignmentId = assignment.Id,
+            CarrierId = carrier.Id,
+            LineOfBusiness = PolicyLineOfBusiness.GeneralLiability,
+        };
+        var renewalQuote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, new DateOnly(2027, 12, 15));
+        var renewal = new PolicyTransaction
+        {
+            Id = Guid.NewGuid(),
+            PolicyId = priorPolicy.Id,
+            TransactionType = TransactionType.Renewal,
+            TransactionNumber = "TXN-1",
+            RenewalQuoteId = renewalQuote.Id,
+        };
+        db.AddRange(carrier, renewalQuote.Submission.Insured, renewalQuote.Submission, renewalQuote, sequence, assignment, priorPolicy, renewal);
+        db.Add(new PolicyNumberSequenceUsage
+        {
+            Id = Guid.NewGuid(),
+            PolicyNumberSequenceId = sequence.Id,
+            QuoteId = Guid.NewGuid(),
+            BasePolicyNumber = "LLY-GL-26-00002",
+            FullPolicyNumber = priorPolicy.PolicyNumber,
+            SequenceValue = 2,
+            TermNumber = 1,
+        });
+        await db.SaveChangesAsync();
+
+        var result = await new PolicyNumberService(db).GenerateForBindAsync(renewalQuote, Guid.NewGuid());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expected, result.Value!.PolicyNumber);
+        Assert.Equal("LLY-GL-26-00002", result.Value.BasePolicyNumber);
+        Assert.Equal(2, result.Value.TermNumber);
+        Assert.Equal(2, result.Value.SequenceValue);
+        Assert.Equal(9, sequence.NextNumber);
+    }
+
+    [Fact]
+    public async Task GenerateForBindAsync_RenewalGetsNewNumberWhenSequenceSaysSo()
+    {
+        await using var db = CreateDb();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "New Number Carrier" };
+        var sequence = CreateSequence("New", "NN-{YY}-{SEQ:000}", 5);
+        sequence.RenewalBehavior = PolicyNumberRenewalBehavior.GenerateNewNumber;
+        var assignment = CreateAssignment(sequence, carrier, PolicyLineOfBusiness.GeneralLiability, null);
+        var priorPolicy = new Policy
+        {
+            Id = Guid.NewGuid(),
+            PolicyNumber = "NN-26-001-01",
+            BasePolicyNumber = "NN-26-001",
+            PolicyTermNumber = 1,
+            PolicyNumberSequenceId = sequence.Id,
+            CarrierId = carrier.Id,
+            LineOfBusiness = PolicyLineOfBusiness.GeneralLiability,
+        };
+        var renewalQuote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, new DateOnly(2027, 6, 1));
+        db.AddRange(carrier, renewalQuote.Submission.Insured, renewalQuote.Submission, renewalQuote, sequence, assignment, priorPolicy,
+            new PolicyTransaction { Id = Guid.NewGuid(), PolicyId = priorPolicy.Id, TransactionType = TransactionType.Renewal, TransactionNumber = "TXN-2", RenewalQuoteId = renewalQuote.Id });
+        await db.SaveChangesAsync();
+
+        var result = await new PolicyNumberService(db).GenerateForBindAsync(renewalQuote, Guid.NewGuid());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("NN-27-005-01", result.Value!.PolicyNumber);
+        Assert.Equal(6, sequence.NextNumber);
+    }
+
     private static PolicyNumberTestDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<PolicyNumberTestDbContext>()
@@ -298,6 +400,7 @@ public class PolicyNumberServiceTests
         public DbSet<Submission> Submissions => Set<Submission>();
         public DbSet<Quote> Quotes => Set<Quote>();
         public DbSet<Policy> Policies => Set<Policy>();
+        public DbSet<PolicyTransaction> PolicyTransactions => Set<PolicyTransaction>();
         public DbSet<PolicyNumberSequence> PolicyNumberSequences => Set<PolicyNumberSequence>();
         public DbSet<PolicyNumberAssignment> PolicyNumberAssignments => Set<PolicyNumberAssignment>();
         public DbSet<PolicyNumberSequenceUsage> PolicyNumberSequenceUsages => Set<PolicyNumberSequenceUsage>();
@@ -337,6 +440,16 @@ public class PolicyNumberServiceTests
             modelBuilder.Entity<Policy>().Ignore(p => p.BoundQuote);
             modelBuilder.Entity<Policy>().Ignore(p => p.Carrier);
             modelBuilder.Entity<Policy>().Ignore(p => p.Transactions);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.Policy);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.ProcessedBy);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.PriorPolicy);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.CancellationDetail);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.NonRenewalDetail);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.ReinstatementDetail);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.RewriteDetail);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.StatusHistory);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.ComplianceChecklists);
+            modelBuilder.Entity<PolicyTransaction>().Ignore(t => t.Approvals);
             modelBuilder.Entity<Policy>().Ignore(p => p.Versions);
             modelBuilder.Entity<PolicyNumberSequenceUsage>().Ignore(u => u.Quote);
             modelBuilder.Entity<PolicyNumberSequenceUsage>().Ignore(u => u.Policy);
