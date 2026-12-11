@@ -187,6 +187,12 @@ public static class ProposalMergeData
         return data;
     }
 
+    /// <summary>
+    /// GL class rows for proposals. Proposals go to agents, who must not see the schedule
+    /// credit/debit, so the schedule modifier is folded into each row's rate and premiums
+    /// (net figures) and the rows add up to the modified premium. GL.ScheduleModifier stays
+    /// available for internal documents only.
+    /// </summary>
     private static void AddClassificationDetail(
         DocumentMergeData data,
         Submission submission,
@@ -194,24 +200,48 @@ public static class ProposalMergeData
         QuoteRatingSnapshot? snapshot)
     {
         var locations = submission.Locations.Where(l => !l.IsDeleted).ToList();
-        decimal premOpsTotal = 0m, productsTotal = 0m, classTotal = 0m;
+        var modifier = snapshot is { ScheduleModifier: > 0m } ? snapshot.ScheduleModifier : 1.0m;
 
-        var rows = submission.GLClassifications
+        var raw = submission.GLClassifications
             .Where(c => !c.IsDeleted)
             .OrderBy(c => c.LocationNumber)
             .ThenBy(c => c.ClassCode)
             .Select(c =>
             {
                 var line = lines.FirstOrDefault(l => l.ExposureRef == $"GL-{c.LocationNumber:D3}-{c.ClassCode}");
-                var detail = ReadGlLineDetail(line);
-                premOpsTotal += detail.PremOps ?? 0m;
-                productsTotal += detail.Products ?? 0m;
-                classTotal += line?.LinePremium ?? 0m;
+                return (Class: c, Line: line, Detail: ReadGlLineDetail(line));
+            })
+            .ToList();
 
+        // Net premiums per row, rounded to whole dollars, then the rounding difference is put on
+        // the largest row so the table total equals the (rounded) modified premium.
+        var net = raw.Select(r => (
+                PremOps: r.Detail.PremOps.HasValue ? Math.Round(r.Detail.PremOps.Value * modifier, 0, MidpointRounding.AwayFromZero) : (decimal?)null,
+                Products: r.Detail.Products.HasValue ? Math.Round(r.Detail.Products.Value * modifier, 0, MidpointRounding.AwayFromZero) : (decimal?)null))
+            .ToList();
+        var unroundedTotal = raw.Sum(r => (r.Detail.PremOps ?? 0m) + (r.Detail.Products ?? 0m));
+        var target = Math.Round(unroundedTotal * modifier, 0, MidpointRounding.AwayFromZero);
+        var diff = target - net.Sum(n => (n.PremOps ?? 0m) + (n.Products ?? 0m));
+        if (diff != 0m && net.Count > 0)
+        {
+            var largest = net
+                .Select((n, i) => (Index: i, Amount: n.PremOps ?? 0m))
+                .OrderByDescending(x => x.Amount)
+                .First().Index;
+            net[largest] = (net[largest].PremOps.HasValue ? net[largest].PremOps + diff : net[largest].PremOps,
+                net[largest].PremOps.HasValue ? net[largest].Products : (net[largest].Products ?? 0m) + diff);
+        }
+
+        var rows = raw.Select((r, i) =>
+            {
+                var c = r.Class;
                 var location = locations.FirstOrDefault(l => l.LocationNumber == c.LocationNumber);
                 var locationText = location == null
                     ? $"Location {c.LocationNumber}"
                     : JoinNonEmpty(", ", location.Address, JoinCityStateZip(location.City, location.State, null));
+                var rowPremium = net[i].PremOps.HasValue || net[i].Products.HasValue
+                    ? (net[i].PremOps ?? 0m) + (net[i].Products ?? 0m)
+                    : r.Line == null ? (decimal?)null : Math.Round(r.Line.LinePremium * modifier, 0, MidpointRounding.AwayFromZero);
 
                 return Row(
                     ("LocationNumber", c.LocationNumber),
@@ -220,18 +250,18 @@ public static class ProposalMergeData
                     ("ClassDescription", c.Description),
                     ("PremiumBasis", c.PremiumBasis),
                     ("Exposure", c.Exposure),
-                    ("Rate", detail.Rate),
-                    ("PremOpsPremium", detail.PremOps),
-                    ("ProductsPremium", detail.Products),
-                    ("Premium", line?.LinePremium));
+                    ("Rate", r.Detail.Rate.HasValue ? r.Detail.Rate.Value * modifier : null),
+                    ("PremOpsPremium", net[i].PremOps),
+                    ("ProductsPremium", net[i].Products),
+                    ("Premium", rowPremium));
             })
             .ToList();
 
         data.RepeatingValues[GeneralLiabilityMergeData.ClassificationsBlock] = rows;
         data.Values["GLClassifications.Count"] = rows.Count;
-        data.Values["GL.PremOpsTotal"] = rows.Count == 0 ? null : Math.Round(premOpsTotal, 0);
-        data.Values["GL.ProductsTotal"] = rows.Count == 0 ? null : Math.Round(productsTotal, 0);
-        data.Values["GL.ClassPremiumTotal"] = rows.Count == 0 ? null : Math.Round(classTotal, 0);
+        data.Values["GL.PremOpsTotal"] = rows.Count == 0 ? null : net.Sum(n => n.PremOps ?? 0m);
+        data.Values["GL.ProductsTotal"] = rows.Count == 0 ? null : net.Sum(n => n.Products ?? 0m);
+        data.Values["GL.ClassPremiumTotal"] = rows.Count == 0 ? null : rows.Sum(r => (decimal?)r["Premium"] ?? 0m);
         data.Values["GL.ScheduleModifier"] = snapshot?.ScheduleModifier;
     }
 

@@ -112,6 +112,23 @@ public class ProposalMergeDataTests
     }
 
     [Fact]
+    public void Build_FoldsScheduleModifierIntoNetClassFigures()
+    {
+        var snapshot = BuildSnapshot();
+        snapshot.ScheduleModifier = 0.85m;
+
+        var data = ProposalMergeData.Build(BuildGlQuote(), snapshot, [], [], null, Today);
+
+        var row = Assert.Single(data.RepeatingValues["GLClassifications"]);
+        Assert.Equal(29.63m * 0.85m, row["Rate"]);
+        Assert.Equal(3_740m, row["PremOpsPremium"]);
+        Assert.Equal(510m, row["ProductsPremium"]);
+        Assert.Equal(4_250m, row["Premium"]);
+        Assert.Equal(3_740m, data.Values["GL.PremOpsTotal"]);
+        Assert.Equal(510m, data.Values["GL.ProductsTotal"]);
+    }
+
+    [Fact]
     public void Build_ListsEndorsementDetailAndOrderedConditions()
     {
         var data = ProposalMergeData.Build(BuildGlQuote(), BuildSnapshot(), [], [], null, Today);
