@@ -72,6 +72,7 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
             .Include(q => q.Submission).ThenInclude(s => s.Insured)
             .Include(q => q.Submission).ThenInclude(s => s.Locations)
             .Include(q => q.Submission).ThenInclude(s => s.GLClassifications)
+            .Include(q => q.Submission).ThenInclude(s => s.GLCoverages)
             .FirstOrDefaultAsync(q => q.Id == quoteId);
 
         if (quote == null)
@@ -217,6 +218,7 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
             "Submission.State" => ResolvePackageState(quote),
             "Submission.LossPayeeCount" => quote.Submission.AdditionalInterests.Count(i => !i.IsDeleted && i.LineOfBusiness == quote.LineOfBusiness && i.LossPayee),
             "Submission.GLClassificationCount" => quote.Submission.GLClassifications.Count(c => !c.IsDeleted),
+            "Submission.GLIncludeTria" => quote.Submission.GLCoverages?.IncludeTria,
             _ => null,
         };
 
