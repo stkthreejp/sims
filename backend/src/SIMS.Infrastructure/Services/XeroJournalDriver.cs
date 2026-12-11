@@ -81,7 +81,7 @@ public class XeroJournalDriver : IJournalDriver
                 ? code
                 : throw new InvalidOperationException(
                     $"No Xero account mapping found for GL account {line.AccountCode} ({line.AccountLabel}). " +
-                    "Configure the mapping via Carriers > GL Account Map (External System = Xero).");
+                    "Set it on Accounting > Xero Account Map.");
 
             // Xero convention: positive LineAmount = debit, negative = credit.
             var lineAmount = line.Debit > 0 ? line.Debit : -line.Credit;

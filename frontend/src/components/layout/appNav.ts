@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Home, Briefcase, Calculator, Settings,
   LayoutDashboard, FileText, Building2, ShieldCheck, UserCheck, Inbox, CheckSquare, AlertOctagon, Receipt,
-  Banknote, ArrowLeftRight, Landmark, Wallet, FileInput, Activity, CalendarCheck, Wifi, BarChart2, FileCheck2,
+  Banknote, ArrowLeftRight, Landmark, Wallet, FileInput, Activity, CalendarCheck, Wifi, Link2, BarChart2, FileCheck2,
 } from 'lucide-react'
 import type { usePermissions } from '@/hooks/usePermissions'
 import { visibleAdminGroups, matchesNavPath } from './adminNav'
@@ -71,6 +71,7 @@ export const APP_AREAS: AppArea[] = [
       { to: '/billing/activity', label: 'Activity', icon: Activity, visible: (p) => p.canViewBilling },
       { to: '/billing/period-close', label: 'Period Close', icon: CalendarCheck, visible: (p) => p.canViewBilling },
       { to: '/billing/sync-health', label: 'Sync Health', icon: Wifi, visible: (p) => p.canViewBilling },
+      { to: '/billing/xero-account-map', label: 'Xero Account Map', icon: Link2, visible: (p) => p.canViewBilling },
     ],
     alsoMatches: ['/billing'],
   },
