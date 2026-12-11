@@ -905,6 +905,7 @@ public class PolicyLifecycleRegressionTests
         Assert.NotNull(transaction.CompletedAt);
         Assert.Equal(transaction.ResultingPolicyVersionId, assembly.AssembledPolicyVersionId);
         Assert.Equal(transaction.Id, assembly.AssembledPolicyTransactionId);
+        Assert.Equal(new DateOnly(2026, 1, 5), assembly.AssembledIssuedDate);
         var history = await db.Set<PolicyTransactionStatusHistory>()
             .Where(h => h.PolicyTransactionId == transaction.Id)
             .OrderBy(h => h.ChangedAt)
@@ -3195,12 +3196,14 @@ public class PolicyLifecycleRegressionTests
         public bool WasCalled { get; private set; }
         public Guid? AssembledPolicyVersionId { get; private set; }
         public Guid? AssembledPolicyTransactionId { get; private set; }
+        public DateOnly? AssembledIssuedDate { get; private set; }
 
-        public Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null)
+        public Task<Result<GeneratedDocumentDto>> AssembleAndFileAsync(Guid policyId, Guid userId, bool isPreview = false, Guid? policyVersionId = null, Guid? policyTransactionId = null, DateOnly? issuedDate = null)
         {
             WasCalled = true;
             AssembledPolicyVersionId = policyVersionId;
             AssembledPolicyTransactionId = policyTransactionId;
+            AssembledIssuedDate = issuedDate;
             return Task.FromResult(Result<GeneratedDocumentDto>.Success(DocumentResult()));
         }
 

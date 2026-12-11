@@ -461,7 +461,7 @@ public class PolicyService : IPolicyService
             .FirstOrDefault();
 
         var assembly = (IPolicyAssemblyService)_sp.GetService(typeof(IPolicyAssemblyService))!;
-        var assemblyResult = await assembly.AssembleAndFileAsync(policyId, access.UserId, policyVersionId: newBusinessTxn?.ResultingPolicyVersionId, policyTransactionId: newBusinessTxn?.Id);
+        var assemblyResult = await assembly.AssembleAndFileAsync(policyId, access.UserId, policyVersionId: newBusinessTxn?.ResultingPolicyVersionId, policyTransactionId: newBusinessTxn?.Id, issuedDate: dto.IssuedDate);
         if (!assemblyResult.IsSuccess)
             return Result<PolicyDto>.Failure(assemblyResult.ErrorCode ?? "POLICY_PACKET_FAILED", assemblyResult.ErrorMessage ?? "Policy packet could not be assembled.");
 
