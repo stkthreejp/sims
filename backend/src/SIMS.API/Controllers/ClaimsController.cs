@@ -87,6 +87,32 @@ public class ClaimsController : ControllerBase
             : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    /// <summary>
+    /// Policy loss run as a PDF, rendered from the Doc Library "Loss Run" template and saved
+    /// to the policy's documents. Returns the download URL.
+    /// </summary>
+    [HttpPost("loss-run/pdf")]
+    public async Task<IActionResult> GenerateLossRunPdf(
+        [FromServices] ILossRunDocumentService lossRunDocuments,
+        [FromQuery] Guid policyId,
+        [FromQuery] DateOnly? asOfDate = null,
+        [FromQuery] Guid? templateId = null,
+        CancellationToken ct = default)
+    {
+        var date = asOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var result = await _service.GetLossRunAsync(null, policyId, date, CurrentAccess, ct);
+        if (!result.IsSuccess)
+            return result.ErrorCode == BusinessDataAccess.AccessDeniedCode
+                ? Forbid()
+                : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+
+        var generated = await lossRunDocuments.GenerateLossRunAsync(policyId, result.Value!, templateId, CurrentUserId, ct);
+        if (!generated.IsSuccess)
+            return BadRequest(new { generated.ErrorCode, generated.ErrorMessage });
+
+        return Ok(new { url = generated.Value!.Url, attachment = generated.Value.Attachment });
+    }
+
     [HttpGet("loss-run/csv")]
     public async Task<IActionResult> GetLossRunCsv(
         [FromQuery] Guid? insuredId = null,

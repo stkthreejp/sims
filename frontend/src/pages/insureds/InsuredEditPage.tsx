@@ -104,7 +104,7 @@ export function InsuredEditPage() {
           </div>
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Address</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Mailing Address</label>
           <input type="hidden" {...register('addressLine1', { required: 'Required' })} />
           <AddressAutocomplete
             value={addressLine1Value}

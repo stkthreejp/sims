@@ -407,7 +407,7 @@ export function InsuredDetailPage() {
         {/* Address */}
         <div className="sd-card">
           <div className="sd-card-head">
-            <h3>Address</h3>
+            <h3>Mailing Address</h3>
             <div style={{ display: 'flex', gap: 6 }}>
               <button className="sd-btn sm"><Copy style={{ width: 12, height: 12 }} /></button>
               <button className="sd-btn sm"><ExternalLink style={{ width: 12, height: 12 }} /></button>
@@ -415,14 +415,11 @@ export function InsuredDetailPage() {
           </div>
           <div className="sd-card-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <Field label="Physical">
+              <Field label="Mailing">
                 {insured.addressLine1}
                 {insured.addressLine2 && <><br />{insured.addressLine2}</>}
                 <br />{insured.city}, {insured.state} {insured.zipCode}
                 {insured.county && <><br />{insured.county} County</>}
-              </Field>
-              <Field label="Mailing">
-                <span style={{ color: 'var(--ink-3)' }}>Same as above</span>
               </Field>
               {insured.latitude != null && insured.longitude != null && (
                 <div style={{ border: '1px solid var(--line-2)', borderRadius: 'var(--r)', overflow: 'hidden', background: 'var(--surface-2)' }}>

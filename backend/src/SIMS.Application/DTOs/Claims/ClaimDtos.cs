@@ -21,7 +21,9 @@ public class ClaimListItemDto
     public string? CoverageType { get; set; }
     public string? ClaimTypeDesc { get; set; }
     public string? LossCause { get; set; }
+    public string? Description { get; set; }
     public string? TpaName { get; set; }
+    public string? TpaClaimNumber { get; set; }
     public string? ClaimantName { get; set; }
     public string? AdjusterName { get; set; }
     public decimal Paid { get; set; }
@@ -36,10 +38,8 @@ public class ClaimListItemDto
 
 public class ClaimDto : ClaimListItemDto
 {
-    public string? Description { get; set; }
     public string? RiskState { get; set; }
     public string? AccidentState { get; set; }
-    public string? TpaClaimNumber { get; set; }
     public string? Notes { get; set; }
     public Guid? ImportBatchId { get; set; }
 }

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SIMS.Application.Common;
+using SIMS.Application.DTOs.Claims;
 using SIMS.Application.Interfaces.Services;
 using SIMS.Application.Services;
 using SIMS.Domain.Entities;
@@ -13,7 +14,7 @@ using Syncfusion.DocIORenderer;
 
 namespace SIMS.Infrastructure.Services;
 
-public class DocumentGenerationService : IDocumentGenerationService
+public class DocumentGenerationService : IDocumentGenerationService, ILossRunDocumentService
 {
     private readonly IServiceProvider _sp;
     private readonly IAttachmentService _attachments;
@@ -164,6 +165,94 @@ public class DocumentGenerationService : IDocumentGenerationService
             return Result<GeneratedDocumentDto>.Failure(urlResult.ErrorCode ?? "DOWNLOAD_URL_FAILED", urlResult.ErrorMessage ?? "Generated document was stored, but a download URL could not be created.");
 
         return Result<GeneratedDocumentDto>.Success(new GeneratedDocumentDto(urlResult.Value, attachmentResult.Value));
+    }
+
+    public async Task<Result<GeneratedDocumentDto>> GenerateLossRunAsync(
+        Guid policyId, LossRunDto run, Guid? templateId, Guid userId, CancellationToken ct = default)
+    {
+        var templates = Db.Set<DocumentTemplate>().AsNoTracking()
+            .Where(t => !t.IsDeleted && t.IsActive && t.Kind != DocumentTemplateKind.Email);
+        var template = templateId.HasValue
+            ? await templates.FirstOrDefaultAsync(t => t.Id == templateId.Value, ct)
+            : (await templates.Where(t => t.EntityType == TemplateEntityType.Policy).ToListAsync(ct))
+                .Where(t => t.Name.Contains("loss run", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(t => t.Name)
+                .FirstOrDefault();
+        if (template == null)
+            return Result<GeneratedDocumentDto>.Failure(
+                "LOSS_RUN_TEMPLATE_MISSING",
+                "No active Doc Library template for Policy with \"Loss Run\" in its name. Add one in Doc Library.");
+
+        DocumentMergeData data;
+        string policyNumber;
+        try
+        {
+            data = await BuildDataDictionaryAsync(TemplateEntityType.Policy, policyId);
+            var policy = await Db.Set<Policy>().AsNoTracking()
+                .Include(p => p.Carrier)
+                .Include(p => p.Program)
+                .Include(p => p.Submission).ThenInclude(s => s.Insured)
+                .Include(p => p.Submission).ThenInclude(s => s.Locations)
+                .Include(p => p.Submission).ThenInclude(s => s.Agent).ThenInclude(a => a!.Locations)
+                .FirstAsync(p => p.Id == policyId, ct);
+            policyNumber = policy.PolicyNumber;
+            LossRunMergeData.Apply(data, run, policy, EasternNow());
+        }
+        catch (Exception ex)
+        {
+            return Result<GeneratedDocumentDto>.Failure("DATA_ERROR", $"Could not load loss run data: {ex.Message}");
+        }
+
+        var filled = _merge.MergeHtml(template.HtmlContent, data);
+        var html = filled.Contains("<html", StringComparison.OrdinalIgnoreCase) ? filled : BuildFullHtml(filled, template.Name);
+
+        byte[] pdfBytes;
+        try
+        {
+            var htmlToPdf = (IHtmlToPdfService)_sp.GetService(typeof(IHtmlToPdfService))!;
+            pdfBytes = await htmlToPdf.ConvertLandscapeAsync(html, ct);
+        }
+        catch (Exception ex)
+        {
+            return Result<GeneratedDocumentDto>.Failure("CONVERSION_ERROR", $"PDF conversion failed: {ex.Message}");
+        }
+
+        var target = await ResolvePolicyAttachmentTargetAsync(policyId);
+        if (target == null)
+            return Result<GeneratedDocumentDto>.Failure("POLICY_NOT_FOUND", "Policy not found.");
+
+        var fileName = $"Loss_Run_{SanitizeFileName(policyNumber)}_{run.AsOfDate:yyyyMMdd}.pdf";
+        using var stream = new MemoryStream(pdfBytes);
+        var attachmentResult = await _attachments.CreateGeneratedAsync(
+            target.Value.EntityType,
+            target.Value.EntityId,
+            stream,
+            fileName,
+            "application/pdf",
+            pdfBytes.LongLength,
+            DocumentType.LossRuns,
+            $"Loss run as of {run.AsOfDate:MM/dd/yyyy} from template \"{template.Name}\", generated {DateTime.UtcNow:MM/dd/yyyy HH:mm} UTC.",
+            userId);
+        if (!attachmentResult.IsSuccess || attachmentResult.Value == null)
+            return Result<GeneratedDocumentDto>.Failure(attachmentResult.ErrorCode ?? "ATTACHMENT_SAVE_FAILED", attachmentResult.ErrorMessage ?? "Loss run could not be stored.");
+
+        var urlResult = await _attachments.GetDownloadUrlAsync(attachmentResult.Value.Id, userId);
+        if (!urlResult.IsSuccess || string.IsNullOrWhiteSpace(urlResult.Value))
+            return Result<GeneratedDocumentDto>.Failure(urlResult.ErrorCode ?? "DOWNLOAD_URL_FAILED", urlResult.ErrorMessage ?? "Loss run was stored, but a download URL could not be created.");
+
+        return Result<GeneratedDocumentDto>.Success(new GeneratedDocumentDto(urlResult.Value, attachmentResult.Value));
+    }
+
+    private static DateTime EasternNow()
+    {
+        try
+        {
+            return TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "America/New_York");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Eastern Standard Time");
+        }
     }
 
     private static string BuildFullHtml(string bodyHtml, string title)
