@@ -9,6 +9,7 @@ export interface PolicyNumberSequence {
   nextNumber: number
   resetAnnually: boolean
   termSuffixFormat: string
+  firstTermNumber: number
   renewalBehavior: PolicyNumberRenewalBehavior
   allowManualOverride: boolean
   isActive: boolean
@@ -21,6 +22,7 @@ export interface PolicyNumberSequenceUpsert {
   nextNumber: number
   resetAnnually: boolean
   termSuffixFormat: string
+  firstTermNumber: number
   renewalBehavior: PolicyNumberRenewalBehavior
   allowManualOverride: boolean
   isActive: boolean
@@ -59,6 +61,7 @@ export interface PolicyNumberPreviewRequest {
   format: string
   nextNumber: number
   termSuffixFormat: string
+  firstTermNumber: number
   lineOfBusiness: PolicyLineOfBusiness
   state?: string
   carrierName?: string

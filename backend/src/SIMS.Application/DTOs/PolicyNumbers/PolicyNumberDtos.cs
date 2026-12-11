@@ -10,6 +10,7 @@ public class PolicyNumberSequenceDto
     public long NextNumber { get; set; }
     public bool ResetAnnually { get; set; }
     public string TermSuffixFormat { get; set; } = string.Empty;
+    public int FirstTermNumber { get; set; }
     public PolicyNumberRenewalBehavior RenewalBehavior { get; set; }
     public bool AllowManualOverride { get; set; }
     public bool IsActive { get; set; }
@@ -23,6 +24,7 @@ public class PolicyNumberSequenceUpsertDto
     public long NextNumber { get; set; } = 1;
     public bool ResetAnnually { get; set; }
     public string TermSuffixFormat { get; set; } = "-{TERM:00}";
+    public int FirstTermNumber { get; set; } = 1;
     public PolicyNumberRenewalBehavior RenewalBehavior { get; set; } = PolicyNumberRenewalBehavior.CopyBaseAndIncrementTermSuffix;
     public bool AllowManualOverride { get; set; }
     public bool IsActive { get; set; } = true;
@@ -64,6 +66,7 @@ public class PolicyNumberPreviewRequestDto
     public string Format { get; set; } = "POL-{YYYY}-{SEQ:00000}";
     public long NextNumber { get; set; } = 1;
     public string TermSuffixFormat { get; set; } = "-{TERM:00}";
+    public int FirstTermNumber { get; set; } = 1;
     public PolicyLineOfBusiness LineOfBusiness { get; set; } = PolicyLineOfBusiness.InlandMarine;
     public string? State { get; set; }
     public string? CarrierName { get; set; }
