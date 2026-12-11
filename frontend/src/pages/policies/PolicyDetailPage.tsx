@@ -2159,7 +2159,10 @@ function EndorsementCompareModal({
     queryKey: ['document-templates', 'Policy', 'Document'],
     queryFn: () => documentTemplatesApi.getAll('Policy', false, 'Document'),
   })
-  const defaultTemplateId = policyTemplates.find((t) => /endorsement/i.test(t.name))?.id ?? ''
+  const defaultTemplateId = (
+    policyTemplates.find((t) => /policy change|il 12 01/i.test(t.name)) ??
+    policyTemplates.find((t) => /endorsement/i.test(t.name) && !/schedule/i.test(t.name))
+  )?.id ?? ''
   const [templateChoice, setTemplateChoice] = useState<string | null>(null)
   const selectedTemplateId = templateChoice ?? defaultTemplateId
 

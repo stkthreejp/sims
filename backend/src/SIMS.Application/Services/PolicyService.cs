@@ -1890,8 +1890,11 @@ public class PolicyService : IPolicyService
                 && t.IsActive
                 && t.EntityType == TemplateEntityType.Policy
                 && t.Kind != DocumentTemplateKind.Email
-                && EF.Functions.Like(t.Name, "%Endorsement%"))
-            .OrderBy(t => t.Name)
+                && (EF.Functions.Like(t.Name, "%Policy Change%") || EF.Functions.Like(t.Name, "%IL 12 01%")
+                    || (EF.Functions.Like(t.Name, "%Endorsement%") && !EF.Functions.Like(t.Name, "%Schedule%"))))
+            // Prefer the Policy Changes (IL 12 01) form over other "endorsement"-named templates.
+            .OrderBy(t => EF.Functions.Like(t.Name, "%Policy Change%") || EF.Functions.Like(t.Name, "%IL 12 01%") ? 0 : 1)
+            .ThenBy(t => t.Name)
             .Select(t => (Guid?)t.Id)
             .FirstOrDefaultAsync();
     }

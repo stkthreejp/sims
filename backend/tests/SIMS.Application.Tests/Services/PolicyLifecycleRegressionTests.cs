@@ -2872,6 +2872,51 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(DocumentType.Endorsement, (await db.Set<Attachment>().SingleAsync(a => a.PolicyTransactionId == draft.Id)).DocumentType);
     }
 
+    [Fact]
+    public async Task EndorsementDraft_RatingThatTouchesDraftQuoteDoesNotDemandAnotherRerate()
+    {
+        await using var db = CreateDb();
+        var (fixture, service, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        db.Add(new QuoteRatingSnapshot { QuoteId = fixture.Quote.Id, RatingPlanVersionId = Guid.NewGuid(), RatedById = fixture.UserId, RatedAt = DateTime.UtcNow.AddDays(-30), GrandTotalPremium = 900m, IsBoundSnapshot = true });
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        db.Add(new SubmissionAdditionalInterest { SubmissionId = draftQuote.SubmissionId, Name = "Georgia Pacific", LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, AdditionalInsured = true });
+        await db.SaveChangesAsync();
+        await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 950m);
+        // The rater updates the quote right after writing the snapshot.
+        draftQuote.PremiumAmount = 950m;
+        await db.SaveChangesAsync();
+        draftQuote.UpdatedAt = DateTime.UtcNow.AddMinutes(1);
+        await db.SaveChangesAsync();
+
+        var preview = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(preview.IsSuccess);
+        Assert.False(preview.Value!.RerateRequired);
+    }
+
+    [Fact]
+    public async Task EndorsementDraft_DefaultDocumentPrefersPolicyChangesTemplate()
+    {
+        await using var db = CreateDb();
+        var (fixture, _, _, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
+        DocumentTemplate Template(string name) => new()
+        {
+            Id = Guid.NewGuid(), Name = name, EntityType = TemplateEntityType.Policy, Kind = DocumentTemplateKind.Document,
+            HtmlContent = "<p>x</p>", CreatedById = fixture.UserId, IsActive = true,
+        };
+        var schedule = Template("GL Optional Endorsement Schedule - OPTEND-SCHED 08 26");
+        var policyChanges = Template("IL 12 01 Policy Changes Endorsement");
+        db.AddRange(schedule, policyChanges);
+        await db.SaveChangesAsync();
+        var documents = new RecordingDocumentGenerationService(db);
+        var service = CreatePolicyService(db, new RecordingInvoicingService(), documentGeneration: documents);
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(issue.IsSuccess, $"{issue.ErrorCode}: {issue.ErrorMessage}");
+        Assert.Equal(policyChanges.Id, documents.GeneratedTemplateId);
+    }
+
     private static ApplicationDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
