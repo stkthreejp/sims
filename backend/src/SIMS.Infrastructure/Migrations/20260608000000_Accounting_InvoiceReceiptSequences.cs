@@ -18,8 +18,8 @@ namespace SIMS.Infrastructure.Migrations
                 DO $$
                 DECLARE max_seq INTEGER;
                 BEGIN
-                    SELECT COALESCE(MAX(CAST(SPLIT_PART(invoice_number, '-', 3) AS INTEGER)), 0)
-                    INTO max_seq FROM invoices WHERE invoice_number LIKE 'INV-%-%';
+                    SELECT COALESCE(MAX(CAST(SPLIT_PART(""InvoiceNumber"", '-', 3) AS INTEGER)), 0)
+                    INTO max_seq FROM invoices WHERE ""InvoiceNumber"" ~ '^INV-[0-9]+-[0-9]+$';
                     IF max_seq > 0 THEN
                         PERFORM setval('invoice_number_seq', max_seq);
                     END IF;
@@ -32,8 +32,8 @@ namespace SIMS.Infrastructure.Migrations
                 DO $$
                 DECLARE max_seq INTEGER;
                 BEGIN
-                    SELECT COALESCE(MAX(CAST(SPLIT_PART(receipt_number, '-', 3) AS INTEGER)), 0)
-                    INTO max_seq FROM receipts WHERE receipt_number LIKE 'RCT-%-%';
+                    SELECT COALESCE(MAX(CAST(SPLIT_PART(""ReceiptNumber"", '-', 3) AS INTEGER)), 0)
+                    INTO max_seq FROM receipts WHERE ""ReceiptNumber"" ~ '^RCT-[0-9]+-[0-9]+$';
                     IF max_seq > 0 THEN
                         PERFORM setval('receipt_number_seq', max_seq);
                     END IF;
