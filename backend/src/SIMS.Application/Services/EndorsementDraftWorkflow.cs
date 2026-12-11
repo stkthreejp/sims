@@ -247,9 +247,10 @@ internal sealed class EndorsementDraftWorkflow
     private async Task<DateTime> GetLastDraftEditAsync(Quote draftQuote)
     {
         var submissionId = draftQuote.SubmissionId;
+        // The draft quote itself is left out: the rater stamps quote.UpdatedAt just after the
+        // snapshot's RatedAt, so including it would always demand another re-rate.
         var stamps = new List<DateTime>
         {
-            draftQuote.UpdatedAt,
             await MaxUpdatedAsync<SubmissionLocation>(submissionId),
             await MaxUpdatedAsync<SubmissionGLClassification>(submissionId),
             await MaxUpdatedAsync<SubmissionAdditionalInterest>(submissionId),
