@@ -73,6 +73,18 @@ internal sealed class EndorsementDraftWorkflow
         draftQuote.CreatedById = userId;
         draftQuote.CreatedAt = DateTime.UtcNow;
         draftQuote.UpdatedAt = DateTime.UtcNow;
+        // Start the draft at the policy's current annual premium, not the original bound quote's,
+        // so an unrated draft on an already-endorsed policy doesn't show a phantom return premium.
+        var latestVersion = await _db.Set<PolicyVersion>().AsNoTracking()
+            .Where(v => v.PolicyId == policy.Id)
+            .OrderByDescending(v => v.VersionNumber)
+            .FirstOrDefaultAsync();
+        var currentAnnual = await GetCurrentAnnualPremiumAsync(policy, latestVersion);
+        if (currentAnnual != draftQuote.PremiumAmount)
+        {
+            draftQuote.TotalPremium += currentAnnual - draftQuote.PremiumAmount;
+            draftQuote.PremiumAmount = currentAnnual;
+        }
         _db.Set<Quote>().Add(draftQuote);
 
         var forms = await _db.Set<QuotePolicyFormSelection>()

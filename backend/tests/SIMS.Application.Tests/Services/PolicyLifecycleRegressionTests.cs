@@ -2789,6 +2789,24 @@ public class PolicyLifecycleRegressionTests
         Assert.True(after.IsSuccess);
         Assert.Equal(2, after.Value!.Changes.Count);
         Assert.Equal(183m, after.Value.CalculatedPremiumChange);
+
+        // A second draft starts at the endorsed annual premium, so before it is rated
+        // it shows no phantom return premium.
+        db.ChangeTracker.Clear();
+        var second = await service.StartEndorsementDraftAsync(fixture.Policy.Id, new StartEndorsementDraftDto
+        {
+            EffectiveDate = new DateOnly(2026, 8, 1),
+            EndorsementDescription = "Second change",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(second.IsSuccess, $"{second.ErrorCode}: {second.ErrorMessage}");
+        var secondQuote = await db.Set<Quote>().SingleAsync(q => q.Id == second.Value!.EndorsementQuoteId);
+        Assert.Equal(1265m, secondQuote.PremiumAmount);
+        var secondPreview = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, second.Value!.Id, UserAccessScope.All(fixture.UserId));
+        Assert.True(secondPreview.IsSuccess);
+        Assert.Equal(1265m, secondPreview.Value!.CurrentAnnualPremium);
+        Assert.Equal(1265m, secondPreview.Value.NewAnnualPremium);
+        Assert.Equal(0m, secondPreview.Value.CalculatedPremiumChange);
+        Assert.False(secondPreview.Value.IsReturnPremium);
     }
 
     [Fact]
