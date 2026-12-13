@@ -2810,6 +2810,67 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task EndorsementDraft_VehicleAndEquipmentAddsAndDeletesAreDescribedAndApplied()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        db.AddRange(
+            new SubmissionVehicle { SubmissionId = fixture.Submission.Id, UnitNumber = 1, Year = 2019, Make = "Peterbilt", Model = "389", Vin = "VIN-KEEP", ApdStatedValue = 90000m },
+            new SubmissionVehicle { SubmissionId = fixture.Submission.Id, UnitNumber = 2, Year = 2015, Make = "Kenworth", Model = "W900", Vin = "VIN-SOLD", ApdStatedValue = 40000m, ApdCompDeductible = 2500m, ApdCollDeductible = 2500m },
+            new SubmissionEquipment { SubmissionId = fixture.Submission.Id, ItemNumber = 1, Year = 2018, Make = "Tigercat", Model = "620E", SerialNumber = "SER-KEEP", Value = 250000m },
+            new SubmissionEquipment { SubmissionId = fixture.Submission.Id, ItemNumber = 2, Year = 2012, Make = "Deere", Model = "648H", SerialNumber = "SER-SOLD", Value = 60000m });
+        await db.SaveChangesAsync();
+        var invoicing = new RecordingInvoicingService();
+        var service = CreatePolicyService(db, invoicing);
+        var start = await service.StartEndorsementDraftAsync(fixture.Policy.Id, new StartEndorsementDraftDto
+        {
+            EffectiveDate = new DateOnly(2026, 7, 2),
+            EndorsementDescription = "Swap a truck and a skidder",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(start.IsSuccess, $"{start.ErrorCode}: {start.ErrorMessage}");
+        var draft = start.Value!;
+        var draftQuote = await db.Set<Quote>().SingleAsync(q => q.Id == draft.EndorsementQuoteId);
+        var draftSubmissionId = draftQuote.SubmissionId;
+        db.Remove(await db.Set<SubmissionVehicle>().SingleAsync(v => v.SubmissionId == draftSubmissionId && v.Vin == "VIN-SOLD"));
+        db.Remove(await db.Set<SubmissionEquipment>().SingleAsync(e => e.SubmissionId == draftSubmissionId && e.SerialNumber == "SER-SOLD"));
+        db.AddRange(
+            new SubmissionVehicle { SubmissionId = draftSubmissionId, UnitNumber = 3, Year = 2022, Make = "Mack", Model = "Anthem", Vin = "VIN-NEW", ApdStatedValue = 150000m, ApdCompDeductible = 5000m, ApdCollDeductible = 5000m },
+            new SubmissionEquipment { SubmissionId = draftSubmissionId, ItemNumber = 3, Year = 2023, Make = "Tigercat", Model = "630H", SerialNumber = "SER-NEW", Value = 400000m, Deductible = 10000m });
+        draftQuote.PremiumAmount = 1265m;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var preview = await service.GetEndorsementPreviewAsync(fixture.Policy.Id, draft.Id, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(preview.IsSuccess, $"{preview.ErrorCode}: {preview.ErrorMessage}");
+        var changes = preview.Value!.Changes;
+        Assert.Equal(4, changes.Count);
+        var addedVehicle = Assert.Single(changes, c => c.Category == "Vehicle" && c.ChangeType == "Added");
+        Assert.Equal("VIN VIN-NEW", addedVehicle.Item);
+        Assert.Equal("Unit 3, 2022 Mack Anthem, VIN VIN-NEW, stated amount $150,000, comprehensive deductible $5,000, collision deductible $5,000",
+            Assert.Single(addedVehicle.Fields).After);
+        var removedVehicle = Assert.Single(changes, c => c.Category == "Vehicle" && c.ChangeType == "Removed");
+        Assert.Equal("VIN VIN-SOLD", removedVehicle.Item);
+        Assert.Contains("stated amount $40,000", Assert.Single(removedVehicle.Fields).Before);
+        var addedEquipment = Assert.Single(changes, c => c.Category == "Equipment" && c.ChangeType == "Added");
+        Assert.Equal("Serial SER-NEW", addedEquipment.Item);
+        Assert.Equal("Item 3, 2023 Tigercat 630H, serial SER-NEW, value $400,000, deductible $10,000", Assert.Single(addedEquipment.Fields).After);
+        var removedEquipment = Assert.Single(changes, c => c.Category == "Equipment" && c.ChangeType == "Removed");
+        Assert.Contains("value $60,000", Assert.Single(removedEquipment.Fields).Before);
+        Assert.Equal(1265m, preview.Value.NewAnnualPremium);
+
+        var issue = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(issue.IsSuccess, $"{issue.ErrorCode}: {issue.ErrorMessage}");
+        var liveVins = await db.Set<SubmissionVehicle>().Where(v => v.SubmissionId == fixture.Submission.Id && !v.IsDeleted).Select(v => v.Vin).OrderBy(v => v).ToListAsync();
+        Assert.Equal(new[] { "VIN-KEEP", "VIN-NEW" }, liveVins);
+        var liveSerials = await db.Set<SubmissionEquipment>().Where(e => e.SubmissionId == fixture.Submission.Id && !e.IsDeleted).Select(e => e.SerialNumber).OrderBy(s => s).ToListAsync();
+        Assert.Equal(new[] { "SER-KEEP", "SER-NEW" }, liveSerials);
+        var version = await db.Set<PolicyVersion>().Where(v => v.PolicyId == fixture.Policy.Id).OrderByDescending(v => v.VersionNumber).FirstAsync();
+        Assert.Equal(1265m, version.AnnualPremium);
+    }
+
+    [Fact]
     public async Task EndorsementDraft_RequiresRerateWhenDraftChangedAfterRating()
     {
         await using var db = CreateDb();
