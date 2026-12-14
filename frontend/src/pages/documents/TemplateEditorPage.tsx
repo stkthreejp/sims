@@ -10,6 +10,7 @@ import { TemplateEditor } from '@/components/editor/TemplateEditor'
 import { ENTITY_TYPE_LABELS, type TemplateEntityType } from '@/lib/templateTags'
 import { importWordDocument } from '@/lib/wordImport'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import { useAuthStore } from '@/store/authStore'
 import type { DocumentTemplateKind } from '@/types/documentTemplate.types'
 
 const ENTITY_TYPES: TemplateEntityType[] = ['General', 'Quote', 'Policy', 'Submission', 'Carrier', 'Agent']
@@ -27,6 +28,7 @@ interface LocationState {
 export function TemplateEditorPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const canManage = useAuthStore((s) => s.hasPermission('document-library.manage'))
   const location = useLocation()
   const qc = useQueryClient()
   const isNew = !id || id === 'new'
@@ -236,7 +238,13 @@ export function TemplateEditorPage() {
           <input type="file" accept=".doc,.docx" className="hidden" onChange={handleImportDoc} />
         </label>
 
-        <button type="button" onClick={handleSave} disabled={isSaving || !isDirty} className="sd-btn primary sm">
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={!canManage || isSaving || !isDirty}
+          title={canManage ? undefined : 'You need the Manage Document Library Templates permission to save'}
+          className="sd-btn primary sm"
+        >
           {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {isSaving ? 'Saving...' : isDirty ? 'Save' : 'Saved'}
         </button>

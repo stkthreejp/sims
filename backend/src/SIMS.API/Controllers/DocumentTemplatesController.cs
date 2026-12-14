@@ -9,6 +9,8 @@ namespace SIMS.API.Controllers;
 
 [ApiController]
 [Route("api/v1/document-templates")]
+// Reads stay open to any signed-in user (document generation, pickers).
+// Writes change the templates behind issued documents, so they need document-library.manage.
 [Authorize]
 public class DocumentTemplatesController : ControllerBase
 {
@@ -34,6 +36,7 @@ public class DocumentTemplatesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = AppPermissions.DocumentLibraryManage)]
     public async Task<IActionResult> Create([FromBody] DocumentTemplateCreateDto dto)
     {
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -43,6 +46,7 @@ public class DocumentTemplatesController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = AppPermissions.DocumentLibraryManage)]
     public async Task<IActionResult> Update(Guid id, [FromBody] DocumentTemplateUpdateDto dto)
     {
         var result = await _service.UpdateAsync(id, dto);
@@ -50,6 +54,7 @@ public class DocumentTemplatesController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = AppPermissions.DocumentLibraryManage)]
     public async Task<IActionResult> Delete(Guid id)
     {
         var result = await _service.DeleteAsync(id);
