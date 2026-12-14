@@ -301,15 +301,13 @@ internal sealed class EndorsementDraftWorkflow
             b => Humanize(b.LineOfBusiness.ToString()), DescribeBlanket));
         changes.AddRange(await DiffCollectionAsync<SubmissionVehicle>(current, draft, "Vehicle",
             v => string.IsNullOrWhiteSpace(v.Vin) ? $"Unit {v.UnitNumber}" : $"VIN {v.Vin}",
-            v => JoinParts($"{v.Year} {v.Make} {v.Model}".Trim(), string.IsNullOrWhiteSpace(v.Vin) ? null : $"VIN {v.Vin}")));
+            DescribeVehicle));
         changes.AddRange(await DiffCollectionAsync<SubmissionDriver>(current, draft, "Driver",
             d => string.IsNullOrWhiteSpace(d.LicenseNumber) ? d.Name : $"{d.Name} ({d.LicenseNumber})",
             d => JoinParts(d.Name, string.IsNullOrWhiteSpace(d.LicenseNumber) ? null : $"license {d.LicenseNumber} {d.LicenseState}".Trim())));
         changes.AddRange(await DiffCollectionAsync<SubmissionEquipment>(current, draft, "Equipment",
             e => string.IsNullOrWhiteSpace(e.SerialNumber) ? $"Item {e.ItemNumber}" : $"Serial {e.SerialNumber}",
-            e => JoinParts($"{e.Year} {e.Make} {e.Model}".Trim(), e.Description,
-                string.IsNullOrWhiteSpace(e.SerialNumber) ? null : $"serial {e.SerialNumber}",
-                e.Value is decimal v ? $"value {v.ToString("C0", CultureInfo.GetCultureInfo("en-US"))}" : null)));
+            DescribeEquipment));
         changes.AddRange(await DiffCollectionAsync<SubmissionGLCoverages>(current, draft, "GL limits & options", _ => "General liability"));
         changes.AddRange(await DiffCollectionAsync<SubmissionIMCoverages>(current, draft, "IM coverage", _ => "Inland marine"));
 
@@ -489,8 +487,37 @@ internal sealed class EndorsementDraftWorkflow
         return fields;
     }
 
+    private static string Money(decimal value) => value.ToString("C0", CultureInfo.GetCultureInfo("en-US"));
+
+    private static string? DescribeVehicle(SubmissionVehicle v) => JoinParts(
+        $"Unit {v.UnitNumber}",
+        $"{v.Year} {v.Make} {v.Model}".Trim(),
+        string.IsNullOrWhiteSpace(v.Vin) ? null : $"VIN {v.Vin}",
+        v.ApdStatedValue is decimal sv ? $"stated amount {Money(sv)}" : null,
+        v.ApdCompDeductible is decimal cd ? $"comprehensive deductible {Money(cd)}" : null,
+        v.ApdCollDeductible is decimal kd ? $"collision deductible {Money(kd)}" : null);
+
+    private static string? DescribeEquipment(SubmissionEquipment e) => JoinParts(
+        $"Item {e.ItemNumber}",
+        $"{e.Year} {e.Make} {e.Model}".Trim(),
+        e.Description,
+        string.IsNullOrWhiteSpace(e.SerialNumber) ? null : $"serial {e.SerialNumber}",
+        e.Value is decimal v ? $"value {Money(v)}" : null,
+        e.Deductible is decimal d ? $"deductible {Money(d)}" : null);
+
     private static readonly Dictionary<string, string> FieldLabels = new()
     {
+        ["ApdStatedValue"] = "Stated amount",
+        ["ApdCompDeductible"] = "Comprehensive deductible",
+        ["ApdCollDeductible"] = "Collision deductible",
+        ["ApdState"] = "State",
+        ["ApdVehicleClass"] = "APD vehicle class",
+        ["ApdRoadType"] = "Road type",
+        ["ApdOperationCode"] = "Operation code",
+        ["ApdDriverAgeCode"] = "Driver age code",
+        ["ApdDriverPointsCode"] = "Driver points code",
+        ["ApdDriverExpMod"] = "Driver experience factor",
+        ["GaragingZip"] = "Garaging ZIP",
         ["AppliesToType"] = "Applies to",
         ["LineOfBusiness"] = "Line of business",
         ["ScheduledItemNumbers"] = "Scheduled items",
