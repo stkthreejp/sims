@@ -63,7 +63,7 @@
 5. One full program configured end-to-end and bindable. ◐ **GA bindable and issued (2026-12-11): numbering, 56-form package, proposal done. Open: confirm GA SL tax fee version rate + GA SL state setup + DALE UMR on the program/BDX profile; formal lifecycle pass T1–T18 (`docs/UAT-SCRIPT.md`); then AL/MS/TX.**
 6. ~~Production visibility for the launch program.~~ ✅ (six reports live)
 7. Loss-run capability. ◐ code done; **operational**: Sedgwick import + role grants
-8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; **open: rehearsal, App Insights connection string** (re-checked 2026-12-02: not set in app settings or Key Vault)
+8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; App Insights ✅ 2026-12-15; **open: rehearsal** (re-checked 2026-12-02: not set in app settings or Key Vault)
 9. CI gates green; burn-in with no open P0/P1. ◐ gates green; burn-in pending
 10. ~~Four broken frontend API clients fixed.~~ ✅
 
@@ -189,7 +189,7 @@ Ground-truth annotations (2026-07-04): profile readiness = required tabs + UMR s
 ### WS8 — Deploy, burn-in, UAT, ops — ◐ (ops punch list round 2)
 Done: App Insights SDK, deploy.yml backend-build/tests/audit/smoke (2a76e86, 27f46b9, 7a8625e). Set 2026-07-04: `Email__RedirectAllTo` (staging mail sink), `AppSettings__FrontendBaseUrl` (task-email links were localhost).
 - Ops note (2026-07-15): staging's effective config comes from Key Vault `simskey`, which loads last and overrides App Service app settings. The DB connection secret points to the `postgres` DB; the stale `ims_db` app setting was aligned to `postgres` so a Key Vault failure can't silently drop the app onto an empty DB. `Intake__Enabled=true` is set on sims-api-test (WS16).
-- [ ] **App Insights connection string** on sims-api-test (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent). *(Re-checked 2026-12-02: still not set.)*
+- [x] **App Insights connection string** on sims-api-test — DONE 2026-12-15: workspace-based `sims-api-test-ai` on Log Analytics `sims-test-logs` (simes-test-rg, eastus2, 1 GB/day cap); `APPLICATIONINSIGHTS_CONNECTION_STRING` set; requests arriving. Health endpoints are `/health/live` and `/health/ready`. Original note: (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent). *(Re-checked 2026-12-02: still not set.)*
 - [ ] **Xero**: per-journal `Idempotency-Key` + per-transaction posted tracking (double-post on resync — X1 ✓ P1); wire the `pending_journal_syncs` enqueue or delete the worker + fix checklist wording (X2 ✓); **prod-org guard** replacing the deleted QBO-sandbox guard (T4); update `docs/deployment.md` secret table (still documents QBO, omits Xero — X5).
 - [ ] **Config round 2**: malware-provider value whitelist + prod-NoOp acknowledgment (T5); `GraphApi:MailboxAddress` placeholder validation (T2); AllowedHosts documented/normalized (T9); Key Vault failure logging + per-env vault decision before prod stand-up (T1 ✓ P2-until-prod); auth rate limiter per-IP (T6); `System.Net.Http: Warning` + API keys out of query strings (X3 ✓ partial — keys currently in container logs); empty-Gemini-key guard.
 - [ ] Notification double-send: per-send audit saves in TaskNotificationService (X7 — the "worker double-run check").
@@ -268,7 +268,7 @@ Resolved earlier: launch scope; BDX day one; §5.1–5.9 (earned-premium ruleset
 **To Gate A (internal UAT):**
 1. **WS5 Part A** (GL) — *(2026-12-14: GA numbering, package and proposal done; next = confirm GA SL tax/SL setup/UMR, then run `docs/UAT-SCRIPT.md` / T1–T18 on GA, then AL/MS/TX.)* Original order: DALE GL policy numbering → form template(s) + package (now bindable) → fee rule versions + AL/MS SL tax + TX stamping → SL setups per state → proposal template + config → lifecycle tests T1–T18. Live state and blockers: §WS5.
 2. ~~**WS5-R Batch 1** (fail-closed money/identity + bind guards + require-program) before the T7–T9 bind tests.~~ ✅ DONE 2026-07-05 (`aa15a57`/`3409902`/`b3ae2fd`). Next: rest of Batch 2 (A2.1 ✅ e8b4dae) alongside the checklist; rest of Batch 3 (Issue + Start-renewal buttons ✅) before T10/T13; Batch 4 A4.5 (KY) during the per-state matrix.
-3. ~~**WS2**: DocumentTemplatesController write guard~~ ✅ #28. **WS8**: App Insights connection string; rollback rehearsal; ~~UAT script~~ ✅ `docs/UAT-SCRIPT.md`.
+3. ~~**WS2**: DocumentTemplatesController write guard~~ ✅ #28. **WS8**: ~~App Insights connection string~~ ✅ 2026-12-15; rollback rehearsal; ~~UAT script~~ ✅ `docs/UAT-SCRIPT.md`.
 4. Burn-in with no open P0/P1.
 
 **To Gate B (live business):**
@@ -291,7 +291,7 @@ Gate B = §2 checklist fully satisfied with no open P0/P1.
 - **8.4 (2026-07-05) — UI audit**: 6-lane parallel review, ~155 findings (`docs/UI-AUDIT-2026-07-05.md`); Batches 0–6 + Batch 7 safe slice shipped 2026-07-05/06 (see §1 "Shipped since").
 - **8.5 (2026-07-24) — WS5 Part A readiness**: staging config inventory, a 6-surface create-path wall-check (no dead ends; create-order and build-first prerequisites recorded in §WS5), and T3 golden values verified at engine level (34/34).
 - **8.6 (2026-11-23 / 12-02) — status refresh**: staging config re-inventoried (GA state, GA SL tax and 52 company licenses added since July; DALE GL numbering, package, fee rates, SL setups and proposal still missing). Stale plan claims corrected: client idempotency header shipped; endorsement Issue + Start-renewal buttons shipped; App Insights still unset; DocumentTemplatesController guard still open.
-- **8.7 (2026-12-14) — status refresh**: PRs #4–#28 folded in (see §1 "Shipped 2026-12-08 → 12-14"). Gate A item 5 → ◐ (GA bindable); WS2 P1 closed; UAT script drafted. Remaining Gate A: GA SL tax/SL setup/UMR confirmation, GA lifecycle pass, App Insights connection string, backup/rollback rehearsal, Sedgwick claims import + role grants, burn-in.
+- **8.7 (2026-12-14) — status refresh**: PRs #4–#28 folded in (see §1 "Shipped 2026-12-08 → 12-14"). Gate A item 5 → ◐ (GA bindable); WS2 P1 closed; UAT script drafted. Remaining Gate A: GA SL tax/SL setup/UMR confirmation, GA lifecycle pass, backup/rollback rehearsal, Sedgwick claims import + role grants, burn-in.
 
 ## Appendix A — Source-plan crosswalk (additions)
 
