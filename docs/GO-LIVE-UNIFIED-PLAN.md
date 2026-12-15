@@ -1,6 +1,6 @@
 # SIMS — Unified Go-Live Plan (Internal UAT / Staging → Live Business)
 
-> **Owner:** Jeremiah O'Donovan · **Created:** 2026-06-08 · **Reaudited & restructured:** 2026-06-10 · **Merged with the 13-lane setup audit:** 2026-07-04 · **Status refresh (code + live staging config re-verified):** 2026-12-02 · **Targets:** (1) Internal UAT on staging; (2) **Live business** — real submissions, binds, issuance, premium accounting, carrier reporting, and regulatory compliance.
+> **Owner:** Jeremiah O'Donovan · **Created:** 2026-06-08 · **Reaudited & restructured:** 2026-06-10 · **Merged with the 13-lane setup audit:** 2026-07-04 · **Status refresh (code + live staging config re-verified):** 2026-12-02 · **Status refresh (PRs #4–#28):** 2026-12-14 · **Targets:** (1) Internal UAT on staging; (2) **Live business** — real submissions, binds, issuance, premium accounting, carrier reporting, and regulatory compliance.
 >
 > **What this is:** the single coordination doc. The 2026-07-04 edition reconciles the 6-10 plan against actual code (23 stale claims corrected — Gate A was much closer than recorded) and merges the setup audit: 13 parallel review lanes + 18-claim adversarial verification (16 CONFIRMED / 2 PARTIAL / 0 refuted). **Finding-level detail lives in `docs/SETUP-AUDIT-2026-07-04.md`** (IDs like A1.2/B4/W7 below refer to it). The WS5 execution checklist is `docs/WS5-COMPANY-SETUP-TEST-CHECKLIST.md`; the running WS5 fix queue is `docs/WS5-FINDINGS.md`.
 >
@@ -38,6 +38,18 @@
 - **Infra finding** — staging's effective DB connection comes from Key Vault `simskey` (→ the `postgres` DB, fully migrated). The App Service app setting pointed at an empty, stale `ims_db`; it has been aligned to `postgres`. Effective config precedence: Key Vault > app setting > appsettings.json.
 - Tests: **526** service + **34** rating tests green (2026-08-06).
 
+**Shipped 2026-12-08 → 12-14 (PRs #4–#28, GA-first per the 2026-12-08 scope decision):**
+- **DALE GL GA is configured and bindable on staging.** 56-form package "Lloyd's of London - DALE - General Liability - GA" (43 fixed-wording forms + data forms built on the ISO/SMM page images); GL merge fields + repeat blocks (#4); class-count trigger, Named Insured interest type (#6); LOB-scoped AI/WOS blocks (#9); TRIA-purchased trigger (#10); Doc Library forms pass the issue check (#17); issue date reaches the packet (#18). Test policy bound and issued: 50 forms, 83 pages, no leftover tags.
+- **Policy numbering:** LloydsGL sequence → `LLY-GL-{YY}-{SEQ:00000}`, YY from the effective date; new business `-00`, renewals keep the base number and step `-01`, `-02` (#22 — closes the `RenewalBehavior` half of A3.2).
+- **Proposals:** template-driven for GL/IM/APD/AL, nothing hard-wired (#12, #24, #25); Claims Handlers admin (TPA per program/carrier/LOB/state, `{{Claims.*}}`). Staging: GL + APD proposal setups; Sedgwick assigned to DALE GL.
+- **Endorsements:** draft → re-rate → diff → pro-rata whole-dollar premium → issue with IL 12 01 Policy Changes from the Doc Library (#20, #21, #23, #26, #27). Return-premium drafts calculate but are blocked until WS11.
+- **Workflows/tasks:** event-driven task automation, unassigned queue, reassignment emails, out-of-office (#5); event-triggered and scheduled emails (#8).
+- **Accounting:** Xero Account Map admin page (#13 — closes A3.3 UI); invoice/receipt sequence migration fixes (#14, #15); Period Close + stale-deploy crash fixes (#11); commission on written premium + invoice policy filter (#23).
+- **Loss run PDF** from a Doc Library "Loss Run" template (#19).
+- **WS2 P1 closed:** Doc Library template writes require `document-library.manage` (#28).
+- **UAT script:** `docs/UAT-SCRIPT.md` (GA DALE GL, staff-facing).
+- Tests: **614** service + **34** rating (2026-12-14).
+
 ---
 
 ## 2. Definition of ready — two gates
@@ -48,10 +60,10 @@
 2. ~~Config fails closed in staging; operational items.~~ ✅ (punch list done 2026-06-11; Postgres firewall deferred to VNet)
 3. ~~Backend authorization passes ownership-scope audit.~~ ✅ (incl. ClaimsService scoping)
 4. ~~Broken-link/placeholder list zero; High-priority pages match the UI guide.~~ ✅
-5. One full program configured end-to-end and bindable. ❌ **open — WS5 Part A (GL/DALE): Phases 0–3 configured; remaining = DALE GL policy numbering, form package, fee rule versions, SL setups, proposal; lifecycle tests not started (staging re-inventoried 2026-11-23 — see §WS5)**
+5. One full program configured end-to-end and bindable. ◐ **GA bindable and issued (2026-12-11): numbering, 56-form package, proposal done. Open: confirm GA SL tax fee version rate + GA SL state setup + DALE UMR on the program/BDX profile; formal lifecycle pass T1–T18 (`docs/UAT-SCRIPT.md`); then AL/MS/TX.**
 6. ~~Production visibility for the launch program.~~ ✅ (six reports live)
 7. Loss-run capability. ◐ code done; **operational**: Sedgwick import + role grants
-8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; **open: rehearsal, App Insights connection string** (re-checked 2026-12-02: not set in app settings or Key Vault)
+8. Deployed with health checks; backup/rollback rehearsal. ◐ deployed + healthy + smoke-tested; App Insights ✅ 2026-12-15; **open: rehearsal** (re-checked 2026-12-02: not set in app settings or Key Vault)
 9. CI gates green; burn-in with no open P0/P1. ◐ gates green; burn-in pending
 10. ~~Four broken frontend API clients fixed.~~ ✅
 
@@ -86,7 +98,7 @@ Round 1 complete (validator fails closed on JWT/DB/Blob/Xero×3/Graph/origins/ma
 
 ### WS2 — Authorization & data-scope — ✅ P0/P1 closed / P2 backlog extended by audit
 Done: C1, H1, H2, M1, L2, ClaimsService scoping, AuthController `[AllowAnonymous]` scoping, M3 idempotency **server half** (filter + store + `[Idempotent]` on the three billing POSTs) **and client half** (below).
-- [ ] **(P1) DocumentTemplatesController write guard** (S1 ✓) — POST/PUT/DELETE have no permission policy; any authenticated user (incl. ReadOnly) can alter/delete the templates behind issued documents. Add admin policy or a document-library-manage permission. *(Re-verified 2026-12-02: still `[Authorize]` only — the last open WS2 P1.)*
+- [x] **(P1) DocumentTemplatesController write guard** (S1 ✓) — POST/PUT/DELETE have no permission policy; any authenticated user (incl. ReadOnly) can alter/delete the templates behind issued documents. Add admin policy or a document-library-manage permission. *(Re-verified 2026-12-02: still `[Authorize]` only — the last open WS2 P1.)* **DONE 2026-12-14 (#28):** new `document-library.manage` permission (Admin auto-granted) on POST/PUT/DELETE; reads stay open; Doc Library UI hides write actions.
 - [x] (P1) **Client idempotency headers** (A3.4 ✓) — DONE 2026-07-05 (46fb235): the axios client stamps a UUID `Idempotency-Key` on every mutating request, so M3 works end-to-end.
 - [ ] (P2) **Guard parity**: carrier AI-rates writable at `UnderwritingManage` via the carrier-scoped controller vs `AdminSystemManage` on the admin surface (S2); `CreateContactLog` unguarded (S3).
 - [ ] (P2) **M2 least-privilege tier** (S4): PN sequences / form packages / proposal configs gated at broad `UnderwritingManage` — any UW can reset `NextNumber`. Decide the admin tier and align (also fixes the `/admin/policy-forms`+`/admin/policy-numbers` route-guard inconsistency, UI15).
@@ -103,6 +115,7 @@ Residual NOT_FOUND→400 convention drift across setup controllers (B9) moved to
 ### WS5 — Program / carrier setup — ❌ the open Gate-A blocker (Part A in progress)
 Staged GL-first (decided 2026-07-02): **Part A = Lloyd's GL (DALE 1729/Brace)** per the checklist; Part B (Beazley IM) deferred until Part A is clean. Gate-A item 5 flips on Part A alone.
 - **2026-07-04: Batch-0 blockers cleared** (commit 20cfba6): payee create path (Phase 4 was unexecutable), orphan-audit UI (Phase 1), BDX profile phantom enums (Phase 7), P0001→409 mapper, staging email sink (T6 protection; `Email__RedirectAllTo` set on sims-api-test), program-config options endpoint for non-admin pickers.
+- **2026-12-14 update:** DALE GL GA is past the "Blocks bind" items below — LloydsGL sequence + assignment, GA package and GL proposal setup exist and a GA test policy bound and issued. Still to confirm on staging: GA SL tax fee version rate, GA SL state setup, DALE UMR. The 2026-11-23 inventory below is kept for history.
 - **Live config state (staging re-inventoried 2026-11-23):**
   - ✅ GL_v2 Active → DALE GL rating assignment; program spine LONGLEAF → Lloyd's of London - DALE → GL on **AL/GA/MS/TX** (GA added 2026-07-31); DALE GL commission 25%; agent + agent commission; intermediary; AI/WOS/PNC rates; 1 BDX profile; **52 company licenses imported** (AL/GA/MS/TX covered for Jeremiah and SMM).
   - ✅ **T3 golden values verified at engine level** (2026-07-24): the five GL_v2 fixtures are the five T3 scenarios and match the workbook to the penny; 34/34 rating tests.
@@ -176,12 +189,12 @@ Ground-truth annotations (2026-07-04): profile readiness = required tabs + UMR s
 ### WS8 — Deploy, burn-in, UAT, ops — ◐ (ops punch list round 2)
 Done: App Insights SDK, deploy.yml backend-build/tests/audit/smoke (2a76e86, 27f46b9, 7a8625e). Set 2026-07-04: `Email__RedirectAllTo` (staging mail sink), `AppSettings__FrontendBaseUrl` (task-email links were localhost).
 - Ops note (2026-07-15): staging's effective config comes from Key Vault `simskey`, which loads last and overrides App Service app settings. The DB connection secret points to the `postgres` DB; the stale `ims_db` app setting was aligned to `postgres` so a Key Vault failure can't silently drop the app onto an empty DB. `Intake__Enabled=true` is set on sims-api-test (WS16).
-- [ ] **App Insights connection string** on sims-api-test (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent). *(Re-checked 2026-12-02: still not set.)*
+- [x] **App Insights connection string** on sims-api-test — DONE 2026-12-15: workspace-based `sims-api-test-ai` on Log Analytics `sims-test-logs` (simes-test-rg, eastus2, 1 GB/day cap); `APPLICATIONINSIGHTS_CONNECTION_STRING` set; requests arriving. Health endpoints are `/health/live` and `/health/ready`. Original note: (SDK silently no-ops without it — telemetry is currently OFF despite the wiring; T10 ✓-adjacent). *(Re-checked 2026-12-02: still not set.)*
 - [ ] **Xero**: per-journal `Idempotency-Key` + per-transaction posted tracking (double-post on resync — X1 ✓ P1); wire the `pending_journal_syncs` enqueue or delete the worker + fix checklist wording (X2 ✓); **prod-org guard** replacing the deleted QBO-sandbox guard (T4); update `docs/deployment.md` secret table (still documents QBO, omits Xero — X5).
 - [ ] **Config round 2**: malware-provider value whitelist + prod-NoOp acknowledgment (T5); `GraphApi:MailboxAddress` placeholder validation (T2); AllowedHosts documented/normalized (T9); Key Vault failure logging + per-env vault decision before prod stand-up (T1 ✓ P2-until-prod); auth rate limiter per-IP (T6); `System.Net.Http: Warning` + API keys out of query strings (X3 ✓ partial — keys currently in container logs); empty-Gemini-key guard.
 - [ ] Notification double-send: per-send audit saves in TaskNotificationService (X7 — the "worker double-run check").
 - [ ] Backup/rollback rehearsal; Xero production-organisation connection decision; KeyVault managed identity confirmation.
-- [ ] Full manual UAT script (submission → quote → bind → issue; endorsement **via the new Issue button**; cancellation (+return premium once WS11 lands); void approval; manager queue; BDX month-end; claims import + loss run).
+- [x] Full manual UAT script — drafted 2026-12-14 as `docs/UAT-SCRIPT.md` (GA DALE GL). Original scope: (submission → quote → bind → issue; endorsement **via the new Issue button**; cancellation (+return premium once WS11 lands); void approval; manager queue; BDX month-end; claims import + loss run).
 - [ ] Burn-in, sign-off.
 - (P2) Dead/inert surfaces — wire or hide (A5.9): workflow `system_events` seed, `PaymentTermsDays`/`BillingMode` consumption, LegiScan panel + permission, AI-settings unconsumed knobs, `UserDelegation` CRUD.
 
@@ -253,9 +266,9 @@ Resolved earlier: launch scope; BDX day one; §5.1–5.9 (earned-premium ruleset
 ## 7. Sequenced path
 
 **To Gate A (internal UAT):**
-1. **WS5 Part A** (GL) — finish the remaining config in this order: DALE GL policy numbering → form template(s) + package (now bindable) → fee rule versions + AL/MS SL tax + TX stamping → SL setups per state → proposal template + config → lifecycle tests T1–T18. Live state and blockers: §WS5.
+1. **WS5 Part A** (GL) — *(2026-12-14: GA numbering, package and proposal done; next = confirm GA SL tax/SL setup/UMR, then run `docs/UAT-SCRIPT.md` / T1–T18 on GA, then AL/MS/TX.)* Original order: DALE GL policy numbering → form template(s) + package (now bindable) → fee rule versions + AL/MS SL tax + TX stamping → SL setups per state → proposal template + config → lifecycle tests T1–T18. Live state and blockers: §WS5.
 2. ~~**WS5-R Batch 1** (fail-closed money/identity + bind guards + require-program) before the T7–T9 bind tests.~~ ✅ DONE 2026-07-05 (`aa15a57`/`3409902`/`b3ae2fd`). Next: rest of Batch 2 (A2.1 ✅ e8b4dae) alongside the checklist; rest of Batch 3 (Issue + Start-renewal buttons ✅) before T10/T13; Batch 4 A4.5 (KY) during the per-state matrix.
-3. **WS2**: DocumentTemplatesController write guard (last open P1). **WS8**: App Insights connection string; rollback rehearsal; UAT script.
+3. ~~**WS2**: DocumentTemplatesController write guard~~ ✅ #28. **WS8**: ~~App Insights connection string~~ ✅ 2026-12-15; rollback rehearsal; ~~UAT script~~ ✅ `docs/UAT-SCRIPT.md`.
 4. Burn-in with no open P0/P1.
 
 **To Gate B (live business):**
@@ -278,6 +291,7 @@ Gate B = §2 checklist fully satisfied with no open P0/P1.
 - **8.4 (2026-07-05) — UI audit**: 6-lane parallel review, ~155 findings (`docs/UI-AUDIT-2026-07-05.md`); Batches 0–6 + Batch 7 safe slice shipped 2026-07-05/06 (see §1 "Shipped since").
 - **8.5 (2026-07-24) — WS5 Part A readiness**: staging config inventory, a 6-surface create-path wall-check (no dead ends; create-order and build-first prerequisites recorded in §WS5), and T3 golden values verified at engine level (34/34).
 - **8.6 (2026-11-23 / 12-02) — status refresh**: staging config re-inventoried (GA state, GA SL tax and 52 company licenses added since July; DALE GL numbering, package, fee rates, SL setups and proposal still missing). Stale plan claims corrected: client idempotency header shipped; endorsement Issue + Start-renewal buttons shipped; App Insights still unset; DocumentTemplatesController guard still open.
+- **8.7 (2026-12-14) — status refresh**: PRs #4–#28 folded in (see §1 "Shipped 2026-12-08 → 12-14"). Gate A item 5 → ◐ (GA bindable); WS2 P1 closed; UAT script drafted. Remaining Gate A: GA SL tax/SL setup/UMR confirmation, GA lifecycle pass, backup/rollback rehearsal, Sedgwick claims import + role grants, burn-in.
 
 ## Appendix A — Source-plan crosswalk (additions)
 

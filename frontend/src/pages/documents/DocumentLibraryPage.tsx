@@ -13,6 +13,7 @@ import { ENTITY_TYPE_LABELS, type TemplateEntityType } from '@/lib/templateTags'
 import { importWordDocument } from '@/lib/wordImport'
 import type { DocumentTemplateKind, DocumentTemplateListItem } from '@/types/documentTemplate.types'
 import { formatDateTime } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
 
 const ENTITY_TYPE_VARIANTS: Record<TemplateEntityType, string> = {
   General: 'draft',
@@ -46,6 +47,7 @@ const filterButtonStyle = (active: boolean) => ({
 
 export function DocumentLibraryPage() {
   const navigate = useNavigate()
+  const canManage = useAuthStore((s) => s.hasPermission('document-library.manage'))
   const qc = useQueryClient()
   const [filter, setFilter] = useState<TemplateEntityType | 'All'>('All')
   const [kindFilter, setKindFilter] = useState<DocumentTemplateKind | 'All'>('All')
@@ -110,6 +112,7 @@ export function DocumentLibraryPage() {
         title="Document Library"
         subtitle="Manage document templates for policies, submissions, and more"
         action={
+          canManage && (
           <div className="flex gap-2">
             <label className="sd-btn">
               <Upload className="h-4 w-4" />
@@ -130,6 +133,7 @@ export function DocumentLibraryPage() {
               New Template
             </button>
           </div>
+          )
         }
       />
 
@@ -197,16 +201,18 @@ export function DocumentLibraryPage() {
           title="No templates yet"
           description="Create a template or import a Word document to start building the library."
           action={
-            <button type="button" onClick={() => navigate('/document-library/new')} className="sd-btn primary sm">
-              New Template
-            </button>
+            canManage ? (
+              <button type="button" onClick={() => navigate('/document-library/new')} className="sd-btn primary sm">
+                New Template
+              </button>
+            ) : undefined
           }
         />
       ) : filter !== 'All' ? (
         <TemplateGrid
           templates={displayed}
           onEdit={(id) => navigate(`/document-library/${id}`)}
-          onDelete={(id, name) => { if (confirm(`Delete "${name}"?`)) deleteMutation.mutate(id) }}
+          onDelete={canManage ? (id, name) => { if (confirm(`Delete "${name}"?`)) deleteMutation.mutate(id) } : undefined}
         />
       ) : (
         <div className="space-y-6">
@@ -223,7 +229,7 @@ export function DocumentLibraryPage() {
               <TemplateGrid
                 templates={items}
                 onEdit={(id) => navigate(`/document-library/${id}`)}
-                onDelete={(id, name) => { if (confirm(`Delete "${name}"?`)) deleteMutation.mutate(id) }}
+                onDelete={canManage ? (id, name) => { if (confirm(`Delete "${name}"?`)) deleteMutation.mutate(id) } : undefined}
               />
             </section>
           ))}
@@ -240,7 +246,7 @@ function TemplateGrid({
 }: {
   templates: DocumentTemplateListItem[]
   onEdit: (id: string) => void
-  onDelete: (id: string, name: string) => void
+  onDelete?: (id: string, name: string) => void
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -268,15 +274,17 @@ function TemplateGrid({
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onDelete(t.id, t.name)}
-                  className="sims-icon-btn hover:text-red-500"
-                  title="Delete"
-                  aria-label={`Delete ${t.name}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => onDelete(t.id, t.name)}
+                    className="sims-icon-btn hover:text-red-500"
+                    title="Delete"
+                    aria-label={`Delete ${t.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 

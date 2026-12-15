@@ -41,6 +41,7 @@ public static class AppPermissions
     public const string RatingManage = "rating.manage";
     public const string RatingAdmin = "rating.admin";
     public const string ReportsView = "reports.view";
+    public const string DocumentLibraryManage = "document-library.manage";
 
     public const string NavSubmissions = "nav.submissions";
     public const string NavInbox = "nav.inbox";
@@ -99,6 +100,7 @@ public static class AppPermissions
         new(RatingManage, "Manage Rating Workflows", "Rating"),
         new(RatingAdmin, "Administer Rating Workflows", "Rating"),
         new(ReportsView, "View Reports", "Reports"),
+        new(DocumentLibraryManage, "Manage Document Library Templates (create, edit, delete)", "Documents"),
 
         new(NavSubmissions, "Submissions Section", "Navigation"),
         new(NavInbox, "Inbox Section", "Navigation"),
