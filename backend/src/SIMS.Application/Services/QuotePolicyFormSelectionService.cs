@@ -73,6 +73,7 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
             .Include(q => q.Submission).ThenInclude(s => s.Locations)
             .Include(q => q.Submission).ThenInclude(s => s.GLClassifications)
             .Include(q => q.Submission).ThenInclude(s => s.GLCoverages)
+            .Include(q => q.Submission).ThenInclude(s => s.AdditionalInterestBlankets)
             .FirstOrDefaultAsync(q => q.Id == quoteId);
 
         if (quote == null)
@@ -219,8 +220,41 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
             "Submission.LossPayeeCount" => quote.Submission.AdditionalInterests.Count(i => !i.IsDeleted && i.LineOfBusiness == quote.LineOfBusiness && i.LossPayee),
             "Submission.GLClassificationCount" => quote.Submission.GLClassifications.Count(c => !c.IsDeleted),
             "Submission.GLIncludeTria" => quote.Submission.GLCoverages?.IncludeTria,
+            "Submission.BlanketAdditionalInsured" => HasBlanket(quote, b => b.AdditionalInsured, gl => gl.AiBlanket),
+            "Submission.BlanketWaiverOfSubrogation" => HasBlanket(quote, b => b.WaiverOfSubrogation, gl => gl.WosBlanket),
+            "Submission.PrimaryNonContributory" => HasBlanket(quote, b => b.PrimaryNonContributory, gl => gl.PrimaryNonContributory)
+                || NamedInterests(quote).Any(i => i.PrimaryNonContributory),
+            "Submission.ScheduledAdditionalInsuredCount" => ScheduledCount(quote, i => i.AdditionalInsured, gl => gl.AiIndividualCount),
+            "Submission.ScheduledWaiverOfSubrogationCount" => ScheduledCount(quote, i => i.WaiverOfSubrogation, gl => gl.WosIndividualCount),
             _ => null,
         };
+
+    // Blanket AI/WOS/PNC can be set two ways: the Additional Interests "blanket" row for the quote's line,
+    // or (GL only) the blanket flags on GL coverages. Either one counts.
+    private static bool HasBlanket(
+        Quote quote,
+        Func<SubmissionAdditionalInterestBlanket, bool> blanketFlag,
+        Func<SubmissionGLCoverages, bool> glFlag)
+        => quote.Submission.AdditionalInterestBlankets.Any(b => !b.IsDeleted && b.LineOfBusiness == quote.LineOfBusiness && blanketFlag(b))
+           || (quote.LineOfBusiness == PolicyLineOfBusiness.GeneralLiability
+               && quote.Submission.GLCoverages is { } gl
+               && glFlag(gl));
+
+    private static IEnumerable<SubmissionAdditionalInterest> NamedInterests(Quote quote)
+        => quote.Submission.AdditionalInterests.Where(i => !i.IsDeleted && i.LineOfBusiness == quote.LineOfBusiness);
+
+    // Scheduled (named) interests for the quote's line. On GL the count entered at quote stands in
+    // until the named records are added, matching how rating counts them (records supersede the count).
+    private static int ScheduledCount(
+        Quote quote,
+        Func<SubmissionAdditionalInterest, bool> role,
+        Func<SubmissionGLCoverages, int> glCount)
+    {
+        var named = NamedInterests(quote).Count(role);
+        if (quote.LineOfBusiness != PolicyLineOfBusiness.GeneralLiability || quote.Submission.GLCoverages is not { } gl)
+            return named;
+        return Math.Max(named, glCount(gl));
+    }
 
     private static string ResolvePackageState(Quote quote)
         => (quote.Submission.Insured.State ?? ExtractState(quote.Submission.Locations.FirstOrDefault()?.Address) ?? string.Empty)
