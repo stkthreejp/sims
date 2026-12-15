@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
 
+# One deploy at a time. Two merges close together used to race, and whichever
+# finished last won, even if it was the older commit (2026-12-15: PR 28's build
+# overwrote PR 29's). Queued runs wait; GitHub keeps only the newest pending one.
+concurrency:
+  group: deploy-azure-test
+  cancel-in-progress: false
+
 jobs:
   ci:
     runs-on: ubuntu-latest
