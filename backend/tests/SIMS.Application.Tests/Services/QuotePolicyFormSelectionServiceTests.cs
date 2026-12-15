@@ -185,6 +185,90 @@ public class QuotePolicyFormSelectionServiceTests
         Assert.Equal(new[] { expectedForm }, terrorismForms);
     }
 
+    public enum InterestSetup { None, BlanketRow, BlanketGlFlag, NamedRecord, GlCountOnly }
+
+    [Theory]
+    [InlineData(InterestSetup.None, new string[0])]
+    [InlineData(InterestSetup.BlanketRow, new[] { "SMMLL CG 20 600 01 22", "SMMLL CG 20 96 01 22" })]
+    [InlineData(InterestSetup.BlanketGlFlag, new[] { "SMMLL CG 20 600 01 22", "SMMLL CG 20 96 01 22" })]
+    [InlineData(InterestSetup.NamedRecord, new[] { "CG 20 10 12 19", "CG 24 04 12 19" })]
+    [InlineData(InterestSetup.GlCountOnly, new[] { "CG 20 10 12 19", "CG 24 04 12 19" })]
+    public async Task ResetFromPackageAsync_AttachesBlanketOrScheduledAiWosForms(InterestSetup setup, string[] expectedForms)
+    {
+        await using var db = CreateDb();
+        var programId = Guid.NewGuid();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Oden Specialty" };
+        var quote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, programId);
+        var gl = new SubmissionGLCoverages { Id = Guid.NewGuid(), SubmissionId = quote.Submission.Id };
+        quote.Submission.GLCoverages = gl;
+        switch (setup)
+        {
+            case InterestSetup.BlanketRow:
+                quote.Submission.AdditionalInterestBlankets.Add(new SubmissionAdditionalInterestBlanket
+                {
+                    Id = Guid.NewGuid(),
+                    SubmissionId = quote.Submission.Id,
+                    LineOfBusiness = PolicyLineOfBusiness.GeneralLiability,
+                    AdditionalInsured = true,
+                    WaiverOfSubrogation = true,
+                });
+                break;
+            case InterestSetup.BlanketGlFlag:
+                gl.AiBlanket = true;
+                gl.WosBlanket = true;
+                break;
+            case InterestSetup.NamedRecord:
+                quote.Submission.AdditionalInterests.Add(new SubmissionAdditionalInterest
+                {
+                    Id = Guid.NewGuid(),
+                    SubmissionId = quote.Submission.Id,
+                    LineOfBusiness = PolicyLineOfBusiness.GeneralLiability,
+                    Name = "Mill Co",
+                    AdditionalInsured = true,
+                    WaiverOfSubrogation = true,
+                });
+                break;
+            case InterestSetup.GlCountOnly:
+                gl.AiIndividualCount = 2;
+                gl.WosIndividualCount = 1;
+                break;
+        }
+
+        var decForm = CreateTemplate("CG DS 01 10 01", "GL declarations");
+        var package = CreatePackage(carrier, PolicyLineOfBusiness.GeneralLiability, "GA", "DALE GL GA", programId, decForm);
+        var conditional = new[]
+        {
+            (CreateTemplate("SMMLL CG 20 600 01 22", "Blanket AI"), "{\"path\":\"Submission.BlanketAdditionalInsured\",\"equals\":true}"),
+            (CreateTemplate("CG 20 10 12 19", "Scheduled AI"), "{\"path\":\"Submission.ScheduledAdditionalInsuredCount\",\"greaterThan\":0}"),
+            (CreateTemplate("SMMLL CG 20 96 01 22", "Blanket WOS"), "{\"path\":\"Submission.BlanketWaiverOfSubrogation\",\"equals\":true}"),
+            (CreateTemplate("CG 24 04 12 19", "Scheduled WOS"), "{\"path\":\"Submission.ScheduledWaiverOfSubrogationCount\",\"greaterThan\":0}"),
+        };
+        var order = 2;
+        foreach (var (form, trigger) in conditional)
+        {
+            package.Forms.Add(new PolicyPackageForm
+            {
+                Id = Guid.NewGuid(),
+                PolicyPackageConfigurationId = package.Id,
+                PolicyPackageConfiguration = package,
+                PolicyFormTemplateId = form.Id,
+                PolicyFormTemplate = form,
+                SequenceOrder = order++,
+                FormType = PolicyFormType.Conditional,
+                TriggerConditionJson = trigger,
+            });
+            db.Add(form);
+        }
+        db.AddRange(carrier, quote.Submission.Insured, quote.Submission, quote, decForm, package);
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).ResetFromPackageAsync(quote.Id);
+
+        Assert.True(result.IsSuccess);
+        var attached = result.Value!.Select(s => s.FormNumber).Where(n => n != "CG DS 01 10 01").OrderBy(n => n).ToArray();
+        Assert.Equal(expectedForms.OrderBy(n => n).ToArray(), attached);
+    }
+
     private static QuotePolicyFormSelectionService CreateService(PolicyFormsTestDbContext db)
     {
         var provider = new ServiceCollection()
@@ -292,6 +376,7 @@ public class QuotePolicyFormSelectionServiceTests
         public DbSet<PolicyPackageForm> PolicyPackageForms => Set<PolicyPackageForm>();
         public DbSet<QuotePolicyFormSelection> QuotePolicyFormSelections => Set<QuotePolicyFormSelection>();
         public DbSet<SubmissionAdditionalInterest> SubmissionAdditionalInterests => Set<SubmissionAdditionalInterest>();
+        public DbSet<SubmissionAdditionalInterestBlanket> SubmissionAdditionalInterestBlankets => Set<SubmissionAdditionalInterestBlanket>();
         public DbSet<SubmissionLocation> SubmissionLocations => Set<SubmissionLocation>();
         public DbSet<QuoteRatingSnapshot> QuoteRatingSnapshots => Set<QuoteRatingSnapshot>();
 
@@ -312,7 +397,6 @@ public class QuotePolicyFormSelectionServiceTests
             modelBuilder.Entity<Submission>().Ignore(s => s.PriorCarriers);
             modelBuilder.Entity<Submission>().Ignore(s => s.LossYears);
             modelBuilder.Entity<Submission>().Ignore(s => s.Equipment);
-            modelBuilder.Entity<Submission>().Ignore(s => s.AdditionalInterestBlankets);
             modelBuilder.Entity<Submission>().Ignore(s => s.Supplemental);
             modelBuilder.Entity<Submission>().Ignore(s => s.IMCoverages);
             modelBuilder.Entity<Submission>().Ignore(s => s.RenewingPolicy);

@@ -38,6 +38,11 @@ const TRIGGER_FIELDS = [
   { path: 'Submission.LossPayeeCount', label: 'Loss payee count', kind: 'number' },
   { path: 'Submission.GLClassificationCount', label: 'GL classification count', kind: 'number' },
   { path: 'Submission.GLIncludeTria', label: 'GL terrorism (TRIA) purchased', kind: 'boolean' },
+  { path: 'Submission.BlanketAdditionalInsured', label: 'Blanket additional insured', kind: 'boolean' },
+  { path: 'Submission.ScheduledAdditionalInsuredCount', label: 'Scheduled (named) additional insured count', kind: 'number' },
+  { path: 'Submission.BlanketWaiverOfSubrogation', label: 'Blanket waiver of subrogation', kind: 'boolean' },
+  { path: 'Submission.ScheduledWaiverOfSubrogationCount', label: 'Scheduled (named) waiver of subrogation count', kind: 'number' },
+  { path: 'Submission.PrimaryNonContributory', label: 'Primary and non-contributory (blanket or named)', kind: 'boolean' },
   { path: 'Quote.IsFilingState', label: 'Filing state', kind: 'boolean' },
   { path: 'Quote.LineOfBusiness', label: 'Line of business', kind: 'lob' },
 ] as const
