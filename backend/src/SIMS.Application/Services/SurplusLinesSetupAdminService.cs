@@ -252,6 +252,29 @@ public class SurplusLinesSetupAdminService : ISurplusLinesSetupAdminService
                 return ("FEE_DEFINITION_NOT_FOUND", "One or more linked fee definitions were not found.");
         }
 
+        // W19: the SL tax and stamping links must point at fees of the right category, so the
+        // bind-time fail-closed check can't be satisfied by the wrong fee.
+        if (request.FilingRequired && !request.SurplusLinesTaxFeeDefinitionId.HasValue)
+            return ("SURPLUS_LINES_TAX_REQUIRED", "Link the state's SL tax fee when filing is required.");
+        if (request.SurplusLinesTaxFeeDefinitionId.HasValue)
+        {
+            var taxCategory = await _db.Set<FeeDefinition>()
+                .Where(f => f.Id == request.SurplusLinesTaxFeeDefinitionId.Value)
+                .Select(f => f.FeeCategory)
+                .FirstOrDefaultAsync(ct);
+            if (!SurplusLinesComplianceGuard.IsCategory(taxCategory, SurplusLinesComplianceGuard.TaxCategory))
+                return ("SURPLUS_LINES_TAX_WRONG_CATEGORY", "The SL tax fee must be a Tax category fee.");
+        }
+        if (request.StampingFeeDefinitionId.HasValue)
+        {
+            var stampingCategory = await _db.Set<FeeDefinition>()
+                .Where(f => f.Id == request.StampingFeeDefinitionId.Value)
+                .Select(f => f.FeeCategory)
+                .FirstOrDefaultAsync(ct);
+            if (!SurplusLinesComplianceGuard.IsCategory(stampingCategory, SurplusLinesComplianceGuard.StampingCategory))
+                return ("SURPLUS_LINES_STAMPING_WRONG_CATEGORY", "The stamping fee must be a StampingFee category fee.");
+        }
+
         if (!request.CreateFilingPayable && request.StatePayeeId.HasValue)
         {
             var payeeExists = await _db.Set<Payee>()

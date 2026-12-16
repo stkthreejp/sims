@@ -447,6 +447,25 @@ public class PolicyService : IPolicyService
                 return Result<PolicyDto>.Failure("REQUIRED_DOCUMENTS_INCOMPLETE", BuildRequiredDocumentsMessage(incompleteRequiredDocuments));
         }
 
+        // Surplus lines fail-closed (WS12): re-check the home state's SL setup at issue, and refuse
+        // a policy that was bound with a filing flag the setup disagrees with (its invoice would
+        // carry the wrong SL tax).
+        var surplusLines = await SurplusLinesComplianceGuard.EvaluateAsync(Db, ResolveFeeCalculation(), new SurplusLinesGuardContext(
+            HomeState: policy.Submission?.Insured?.State,
+            ProgramId: policy.ProgramId,
+            CarrierId: policy.CarrierId,
+            LineOfBusiness: policy.LineOfBusiness,
+            AsOf: policy.EffectiveDate,
+            GrossPremium: policy.PremiumAmount,
+            CompanyId: policy.BoundQuote?.CompanyId,
+            ProducerId: policy.BoundQuote?.ProducerId), "issuing");
+        if (!surplusLines.IsSuccess)
+            return Result<PolicyDto>.Failure(surplusLines.ErrorCode!, surplusLines.ErrorMessage!);
+        if (policy.BoundQuote != null && policy.BoundQuote.IsFilingState != surplusLines.Value!.FilingRequired)
+            return Result<PolicyDto>.Failure("SURPLUS_LINES_FILING_MISMATCH", surplusLines.Value.FilingRequired
+                ? "This policy was bound as a non-filing state, but the surplus lines setup says SMM files in this state, so its invoice has no SL tax. Void the bind or correct the invoice before issuing."
+                : "This policy was bound as a filing state, but the surplus lines setup says SMM does not file in this state, so its invoice carries SL tax it shouldn't. Void the bind or correct the invoice before issuing.");
+
         var packet = await GetIssuancePacketAsync(policyId, access);
         if (!packet.IsSuccess)
             return Result<PolicyDto>.Failure(packet.ErrorCode ?? "ISSUANCE_PACKET_ERROR", packet.ErrorMessage ?? "Unable to load issuance packet.");
@@ -491,6 +510,9 @@ public class PolicyService : IPolicyService
         await Db.SaveChangesAsync();
         return Result<PolicyDto>.Success(MapToDto(policy));
     }
+
+    private IFeeCalculationService ResolveFeeCalculation() =>
+        (IFeeCalculationService?)_sp.GetService(typeof(IFeeCalculationService)) ?? new FeeCalculationService(_sp);
 
     public async Task<Result<GeneratedDocumentDto>> GenerateIssuancePacketPreviewAsync(Guid policyId, UserAccessScope access)
     {
@@ -777,6 +799,22 @@ public class PolicyService : IPolicyService
         if (!authorityGate.IsSuccess)
             return Result<PolicyTransactionDto>.Failure(authorityGate.ErrorCode!, authorityGate.ErrorMessage!);
 
+        // Surplus lines fail-closed (WS12): the endorsement invoice follows the state's SL setup.
+        var surplusLines = await SurplusLinesComplianceGuard.EvaluateAsync(Db, ResolveFeeCalculation(), new SurplusLinesGuardContext(
+            HomeState: submission.Insured?.State,
+            ProgramId: quote.ProgramId,
+            CarrierId: txn.Policy.CarrierId,
+            LineOfBusiness: quote.LineOfBusiness,
+            AsOf: txn.EffectiveDate,
+            GrossPremium: txn.PremiumChange,
+            CompanyId: quote.CompanyId,
+            ProducerId: quote.ProducerId,
+            LocationCount: submission.Locations?.Count(l => !l.IsDeleted) ?? 1,
+            VehicleCount: submission.Vehicles?.Count(v => !v.IsDeleted) ?? 1,
+            IsEndorsement: true), "issuing this endorsement");
+        if (!surplusLines.IsSuccess)
+            return Result<PolicyTransactionDto>.Failure(surplusLines.ErrorCode!, surplusLines.ErrorMessage!);
+
         await using var dbTransaction = Db.Database.IsRelational() && Db.Database.CurrentTransaction == null
             ? await Db.Database.BeginTransactionAsync()
             : null;
@@ -808,7 +846,7 @@ public class PolicyService : IPolicyService
             GrossPremium: txn.PremiumChange,
             StateCode: submission.Insured?.State ?? "",
             IsEndorsement: true,
-            IsFilingState: quote.IsFilingState,
+            IsFilingState: surplusLines.Value!.FilingRequired,
             CarrierId: txn.Policy.CarrierId,
             CompanyId: quote.CompanyId,
             ProducerId: quote.ProducerId,

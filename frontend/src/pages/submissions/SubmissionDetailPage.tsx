@@ -1306,9 +1306,8 @@ export function SubmissionDetailPage() {
             )}
             <div><label style={labelStyle}>Company ID</label><input type="number" value={quoteForm.companyId} onChange={setQF('companyId')} placeholder="Optional" style={inputStyle} /></div>
             <div><label style={labelStyle}>Producer ID</label><input type="number" value={quoteForm.producerId} onChange={setQF('producerId')} placeholder="Optional" style={inputStyle} /></div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 20 }}>
-              <input type="checkbox" id="isFilingState" checked={quoteForm.isFilingState} onChange={(e) => setQuoteForm((prev) => ({ ...prev, isFilingState: e.target.checked }))} style={{ width: 14, height: 14 }} />
-              <label htmlFor="isFilingState" style={{ fontSize: 12.5, color: 'var(--ink-2)', cursor: 'pointer' }}>Filing State</label>
+            <div style={{ fontSize: 12, color: 'var(--ink-3)', paddingTop: 20 }}>
+              Filing state is set from the state's surplus lines setup.
             </div>
           </div>
           {quoteForm.lineOfBusiness === 'AutoLiability' && (

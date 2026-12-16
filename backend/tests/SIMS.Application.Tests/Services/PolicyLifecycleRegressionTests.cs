@@ -383,6 +383,118 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task QuoteBind_BlocksWhenNoSurplusLinesSetupCoversTheState()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        db.RemoveRange(await db.Set<SurplusLinesStateSetup>().ToListAsync());
+        await db.SaveChangesAsync();
+        var invoicing = new RecordingInvoicingService();
+        var quoteService = CreateQuoteService(db, invoicing);
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_SETUP_MISSING", result.ErrorCode);
+        Assert.Empty(await db.Set<Policy>().ToListAsync());
+        Assert.Empty(invoicing.BindRequests);
+    }
+
+    [Fact]
+    public async Task QuoteBind_FilingStateBindsAndTakesTheFilingFlagFromTheSetup()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State);
+        Assert.False(fixture.Quote.IsFilingState);
+        var invoicing = new RecordingInvoicingService();
+        var quoteService = CreateQuoteService(db, invoicing);
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.True(Assert.Single(invoicing.BindRequests).IsFilingState);
+        Assert.True((await db.Set<Quote>().SingleAsync(q => q.Id == fixture.Quote.Id)).IsFilingState);
+    }
+
+    [Fact]
+    public async Task QuoteBind_FilingStateBlocksWhenSlTaxIsNotLinked()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        var (_, setup) = await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State);
+        setup.SurplusLinesTaxFeeDefinitionId = null;
+        await db.SaveChangesAsync();
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_TAX_NOT_LINKED", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task QuoteBind_FilingStateBlocksWhenLinkedSlTaxIsNotATaxFee()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State, taxCategory: "PolicyFee");
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_TAX_WRONG_CATEGORY", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task QuoteBind_FilingStateBlocksWhenSlTaxWouldNotBeCharged()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State, withTaxRule: false);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_TAX_NOT_CHARGED", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task QuoteBind_FilingStateBlocksWhenTheSlLicenseHasExpired()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State, licenseExpiration: new DateOnly(2025, 12, 31));
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_LICENSE_EXPIRED", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task IssuePolicy_BlocksWhenBoundFilingFlagDisagreesWithTheSetup()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        await SeedFilingSurplusLinesSetupAsync(db, fixture.Insured.State);
+        var assembly = new RecordingPolicyAssemblyService();
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService(), assembly: assembly);
+
+        var result = await policyService.IssueAsync(fixture.Policy.Id, new IssuePolicyDto
+        {
+            IssuedDate = new DateOnly(2026, 1, 5),
+        }, UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_FILING_MISMATCH", result.ErrorCode);
+        Assert.False(assembly.WasCalled);
+    }
+
+    [Fact]
     public async Task QuoteBind_CreatesInitialPolicyVersionAndLinksTransaction()
     {
         await using var db = CreateDb();
@@ -3401,6 +3513,68 @@ public class PolicyLifecycleRegressionTests
         IsFilingState = true,
     };
 
+    // WS12: binds and issues fail closed without an SL setup for the insured's state. Fixtures
+    // carry a non-filing setup dated early, so a test's own (later) setup takes precedence.
+    private static SurplusLinesStateSetup NonFilingSurplusLinesSetup(string state) => new()
+    {
+        StateCode = state,
+        IsActive = true,
+        EffectiveDate = new DateOnly(2020, 1, 1),
+        FilingRequired = false,
+        LicenseHolderType = "SMM",
+        FilingBrokerName = "SMM",
+        LicenseNumber = "SL-DEFAULT",
+        LicenseState = state,
+    };
+
+    private static async Task<(FeeDefinition Tax, SurplusLinesStateSetup Setup)> SeedFilingSurplusLinesSetupAsync(
+        ApplicationDbContext db, string state, bool withTaxRule = true, string taxCategory = "Tax", DateOnly? licenseExpiration = null)
+    {
+        var tax = new FeeDefinition { Code = state + "_SL_TAX", DisplayName = state + " SL Tax", FeeCategory = taxCategory, LedgerAccountId = 1 };
+        db.Add(tax);
+        await db.SaveChangesAsync();
+        if (withTaxRule)
+        {
+            db.Add(new FeeRuleVersion
+            {
+                FeeDefinitionId = tax.Id,
+                StateCode = state,
+                EffectiveDate = new DateOnly(2026, 1, 1),
+                CalcType = "Percent",
+                PercentRate = 0.05m,
+                SendToAccounting = true,
+                ApplyAutomatically = true,
+                ExcludeWhenNotFiling = true,
+                InstallmentBehavior = "PerInstallment",
+                RoundingMode = "NearestCent",
+                PayableRouting = "NotPayable",
+                CreatedBy = Guid.NewGuid(),
+            });
+        }
+        CompanyLicense? license = null;
+        if (licenseExpiration.HasValue)
+        {
+            license = new CompanyLicense { HolderName = "SMM", LicenseNumber = "SL-LIC", LicenseState = state, LicenseType = "Surplus Lines Broker", ExpirationDate = licenseExpiration };
+            db.Add(license);
+        }
+        var setup = new SurplusLinesStateSetup
+        {
+            StateCode = state,
+            IsActive = true,
+            EffectiveDate = new DateOnly(2026, 1, 1),
+            FilingRequired = true,
+            LicenseHolderType = "SMM",
+            FilingBrokerName = "SMM",
+            LicenseNumber = "SL-1",
+            LicenseState = state,
+            SurplusLinesTaxFeeDefinitionId = tax.Id,
+            CompanyLicense = license,
+        };
+        db.Add(setup);
+        await db.SaveChangesAsync();
+        return (tax, setup);
+    }
+
     private static async Task<QuoteFixture> SeedBindableQuoteAsync(ApplicationDbContext db)
     {
         var fixture = CreateQuoteFixture("Test Logistics");
@@ -3428,6 +3602,7 @@ public class PolicyLifecycleRegressionTests
             SequenceOrder = 1,
         };
         db.AddRange(fixture.User, fixture.Carrier, fixture.Insured, fixture.Submission, program, fixture.Quote, template, selection);
+        db.Add(NonFilingSurplusLinesSetup(fixture.Insured.State));
         await db.SaveChangesAsync();
         db.Add(new ProgramCarrier
         {
@@ -3580,6 +3755,7 @@ public class PolicyLifecycleRegressionTests
         };
 
         db.AddRange(quoteFixture.User, quoteFixture.Carrier, quoteFixture.Insured, quoteFixture.Submission, quoteFixture.Quote, policy);
+        db.Add(NonFilingSurplusLinesSetup(quoteFixture.Insured.State));
         await db.SaveChangesAsync();
         return new PolicyFixture(quoteFixture.UserId, quoteFixture.Insured, quoteFixture.Submission, quoteFixture.Quote, policy);
     }

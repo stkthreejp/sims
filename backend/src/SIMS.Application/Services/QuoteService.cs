@@ -190,6 +190,10 @@ public class QuoteService : IQuoteService
         var quoteNumber = await GenerateQuoteNumberAsync();
         var total = dto.PremiumAmount + dto.TaxesAndFees;
 
+        // W17: the state's surplus-lines setup decides whether this is a filing-state quote.
+        var slSetup = await SurplusLinesComplianceGuard.ResolveSetupAsync(
+            Db, submission.Insured?.State, program?.Id, carrierId, lineOfBusiness, dto.EffectiveDate);
+
         var quote = new Quote
         {
             QuoteNumber = quoteNumber,
@@ -208,7 +212,7 @@ public class QuoteService : IQuoteService
             AgentCommissionRate = agentRate ?? 0,
             CompanyId = dto.CompanyId,
             ProducerId = dto.ProducerId ?? submission.ProducerId,
-            IsFilingState = dto.IsFilingState,
+            IsFilingState = slSetup?.FilingRequired ?? dto.IsFilingState,
             CoverageDescription = dto.CoverageDescription,
             Deductible = dto.Deductible,
             Limit = dto.Limit,
@@ -281,6 +285,9 @@ public class QuoteService : IQuoteService
         quote.PremiumAmount = dto.PremiumAmount;
         quote.TaxesAndFees = dto.TaxesAndFees;
         quote.TotalPremium = dto.PremiumAmount + dto.TaxesAndFees;
+        var slSetup = await SurplusLinesComplianceGuard.ResolveSetupAsync(
+            Db, quote.Submission?.Insured?.State, program.Id, carrierId, lineOfBusiness, dto.EffectiveDate);
+        quote.IsFilingState = slSetup?.FilingRequired ?? dto.IsFilingState;
         quote.CoverageDescription = dto.CoverageDescription;
         quote.Deductible = dto.Deductible;
         quote.Limit = dto.Limit;
@@ -462,6 +469,25 @@ public class QuoteService : IQuoteService
         quote.SMMRetentionRate = boundCarrierRates.SMMRetentionRate;
         if (boundAgentRate.HasValue)
             quote.AgentCommissionRate = boundAgentRate.Value;
+
+        // Surplus lines fail-closed (WS12): no bind without an active SL setup for the home state,
+        // and in a filing state the license, SL tax and stamping must be in place and actually
+        // charged. The setup, not the quote checkbox, decides the filing flag (W17).
+        var feeCalculation = (IFeeCalculationService?)_sp.GetService(typeof(IFeeCalculationService)) ?? new FeeCalculationService(_sp);
+        var surplusLines = await SurplusLinesComplianceGuard.EvaluateAsync(Db, feeCalculation, new SurplusLinesGuardContext(
+            HomeState: quote.Submission.Insured?.State,
+            ProgramId: quote.ProgramId,
+            CarrierId: quote.CarrierId,
+            LineOfBusiness: quote.LineOfBusiness,
+            AsOf: dto.EffectiveDate,
+            GrossPremium: quote.PremiumAmount,
+            CompanyId: quote.CompanyId,
+            ProducerId: quote.ProducerId,
+            LocationCount: quote.Submission.Locations?.Count(l => !l.IsDeleted) ?? 1,
+            VehicleCount: quote.Submission.Vehicles?.Count(v => !v.IsDeleted) ?? 1), "binding");
+        if (!surplusLines.IsSuccess)
+            return Result<QuoteDto>.Failure(surplusLines.ErrorCode!, surplusLines.ErrorMessage!);
+        quote.IsFilingState = surplusLines.Value!.FilingRequired;
 
         await using var dbTransaction = await Db.Database.BeginTransactionAsync();
 
