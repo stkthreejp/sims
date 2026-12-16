@@ -33,7 +33,6 @@ jobs:
     env:
       PG_SERVER: sims
       DOC_STORAGE: smmimsdocuments
-      VAULT: simskey
     steps:
       - uses: actions/checkout@v5
 
@@ -124,11 +123,13 @@ jobs:
           MYIP=$(curl -s https://api.ipify.org)
           az postgres flexible-server firewall-rule create -g "$PG_RG" --server-name "$SCRATCH" \
             --name drill-runner --start-ip-address "$MYIP" --end-ip-address "$MYIP" -o none
-          CS=$(az keyvault secret show --vault-name "$VAULT" -n ConnectionStrings--DefaultConnection --query value -o tsv)
-          echo "::add-mask::$CS"
-          get() { echo "$CS" | tr ';' '\n' | grep -i "^$1=" | head -1 | cut -d= -f2-; }
-          export PGPASSWORD="$(get Password)"; echo "::add-mask::$PGPASSWORD"
-          export PGUSER="$(get Username)" PGDATABASE="$(get Database)" PGSSLMODE=require
+          # The deploy principal can't read Key Vault, and the scratch copy is thrown away,
+          # so give the scratch server (only) a one-off admin password.
+          export PGPASSWORD="$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 28)Aa1!"
+          echo "::add-mask::$PGPASSWORD"
+          az postgres flexible-server update -g "$PG_RG" -n "$SCRATCH" --admin-password "$PGPASSWORD" -o none
+          export PGUSER="$(az postgres flexible-server show -g "$PG_RG" -n "$SCRATCH" --query administratorLogin -o tsv)"
+          export PGDATABASE=postgres PGSSLMODE=require
           export PGHOST="$SCRATCH.postgres.database.azure.com"
           q() { psql -qtAX -v ON_ERROR_STOP=1 -c "$1"; }
           TABLES=$(q "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")
