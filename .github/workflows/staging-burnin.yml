@@ -73,7 +73,7 @@ jobs:
           if [ "$F5" != "0" ] || [ "$E" != "0" ]; then
             echo "### Failing routes" | tee -a $GITHUB_STEP_SUMMARY
             az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
-              "union (requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | project name), (exceptions | where timestamp > ago(${HOURS}h) | project name=strcat('exception: ', type)) | summarize n=count() by name | top 10 by n" \
+              "union (requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | project name), (exceptions | where timestamp > ago(${HOURS}h) | project name=strcat('exception: ', problemId, ' during ', iff(isempty(operation_Name), 'background/startup', operation_Name))) | summarize n=count() by name | top 10 by n" \
               | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' | tee -a $GITHUB_STEP_SUMMARY
             echo "::error::5xx responses or exceptions in the window"
             exit 1
