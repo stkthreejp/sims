@@ -2195,7 +2195,7 @@ export function SubmissionDetailPage() {
                             setGlClassForm((f) => ({
                               ...f,
                               classCode: e.target.value || undefined,
-                              description: option?.label.split(' - ')[1] ?? f.description,
+                              description: option ? option.label.slice(option.label.indexOf(' – ') + 3) : f.description,
                             }))
                           }}
                           style={inputStyle}
