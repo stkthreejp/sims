@@ -114,6 +114,9 @@ public class InsuredService : IInsuredService
             LastName = dto.LastName,
             DateOfBirth = dto.DateOfBirth,
             CompanyName = dto.CompanyName,
+            Dba = string.IsNullOrWhiteSpace(dto.Dba) ? null : dto.Dba.Trim(),
+            EntityType = dto.EntityType,
+            YearsInBusiness = dto.YearsInBusiness,
             UsDotNumber = NormalizeDotNumber(dto.UsDotNumber),
             TaxId = dto.TaxId,
             Email = dto.Email,
@@ -154,6 +157,9 @@ public class InsuredService : IInsuredService
         insured.LastName = dto.LastName;
         insured.DateOfBirth = dto.DateOfBirth;
         insured.CompanyName = dto.CompanyName;
+        insured.Dba = string.IsNullOrWhiteSpace(dto.Dba) ? null : dto.Dba.Trim();
+        insured.EntityType = dto.EntityType;
+        insured.YearsInBusiness = dto.YearsInBusiness;
         insured.UsDotNumber = NormalizeDotNumber(dto.UsDotNumber);
         insured.TaxId = dto.TaxId;
         insured.Email = dto.Email;
@@ -198,6 +204,9 @@ public class InsuredService : IInsuredService
         LastName = i.LastName,
         DateOfBirth = i.DateOfBirth,
         CompanyName = i.CompanyName,
+        Dba = i.Dba,
+        EntityType = i.EntityType,
+        YearsInBusiness = i.YearsInBusiness,
         UsDotNumber = i.UsDotNumber,
         TaxId = i.TaxId,
         Email = i.Email,

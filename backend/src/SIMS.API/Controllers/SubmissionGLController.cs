@@ -1,3 +1,4 @@
+using SIMS.Application.Common;
 using SIMS.Application.DTOs.Submissions;
 using SIMS.Domain.Entities;
 using SIMS.Infrastructure.Data;
@@ -40,7 +41,7 @@ public class SubmissionGLController : ControllerBase
         gl.ProductsCompletedOps = dto.ProductsCompletedOps;
         gl.EachOccurrence = dto.EachOccurrence;
         gl.PersonalAndAdvInjury = dto.PersonalAndAdvInjury;
-        gl.DamageToRentedPremises = dto.DamageToRentedPremises;
+        gl.DamageToRentedPremises = dto.DamageToRentedPremises is > 0 ? dto.DamageToRentedPremises : GlClassCodes.DefaultDamageToRentedPremises;
         gl.MedicalExpense = dto.MedicalExpense;
         gl.TotalSubcontractorCost = dto.TotalSubcontractorCost;
         gl.AiIndividualCount = dto.AiIndividualCount;
@@ -76,7 +77,7 @@ public class SubmissionGLController : ControllerBase
             SubmissionId = submissionId,
             LocationNumber = dto.LocationNumber,
             ClassCode = dto.ClassCode,
-            Description = dto.Description,
+            Description = GlClassCodes.DescriptionOrDefault(dto.ClassCode, dto.Description),
             PremiumBasis = dto.PremiumBasis,
             Exposure = dto.Exposure,
         };
@@ -90,7 +91,7 @@ public class SubmissionGLController : ControllerBase
     {
         var c = await _db.SubmissionGLClassifications.FirstOrDefaultAsync(x => x.Id == id && x.SubmissionId == submissionId);
         if (c == null) return NotFound();
-        c.LocationNumber = dto.LocationNumber; c.ClassCode = dto.ClassCode; c.Description = dto.Description;
+        c.LocationNumber = dto.LocationNumber; c.ClassCode = dto.ClassCode; c.Description = GlClassCodes.DescriptionOrDefault(dto.ClassCode, dto.Description);
         c.PremiumBasis = dto.PremiumBasis; c.Exposure = dto.Exposure;
         await _db.SaveChangesAsync();
         return Ok(MapClassificationToDto(c));

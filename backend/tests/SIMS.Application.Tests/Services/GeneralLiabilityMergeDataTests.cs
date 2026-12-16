@@ -143,6 +143,29 @@ public class GeneralLiabilityMergeDataTests
     }
 
     [Fact]
+    public void Apply_FillsBlankClassWordingAndDefaultsLocationToMailingAddress()
+    {
+        var data = new DocumentMergeData();
+        var submission = new Submission
+        {
+            Insured = new Insured { AddressLine1 = "100 Test Mill Rd", City = "Waycross", State = "GA", ZipCode = "31501" },
+        };
+        submission.GLClassifications.Add(new SubmissionGLClassification { LocationNumber = 1, ClassCode = "97111", Exposure = 500_000m });
+        submission.GLCoverages = new SubmissionGLCoverages { EachOccurrence = 1_000_000m };
+
+        GeneralLiabilityMergeData.Apply(data, submission, null, [], null);
+
+        Assert.Equal(100_000m, data.Values["GL.DamageToRentedPremises"]);
+
+        var classRow = Assert.Single(data.RepeatingValues["GLClassifications"]);
+        Assert.Equal("Logging and Lumbering", classRow["ClassDescription"]);
+        Assert.Equal("Logging and Lumbering", data.Values["Submission.DescriptionOfOperations"]);
+        var location = Assert.Single(data.RepeatingValues["Locations"]);
+        Assert.Equal(1, location["LocationNumber"]);
+        Assert.Equal("100 Test Mill Rd, Waycross, GA 31501", location["FullAddress"]);
+    }
+
+    [Fact]
     public void MergedDecTable_RendersLocationAndClassRows()
     {
         var data = new DocumentMergeData();

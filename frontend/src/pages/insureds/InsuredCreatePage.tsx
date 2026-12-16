@@ -9,7 +9,7 @@ import { AddressAutocomplete } from '@/components/common/AddressAutocomplete'
 import { rhfValidators, formatPhoneInput } from '@/lib/validators'
 import { getApiErrorMessage } from '@/lib/apiError'
 import { US_STATES } from '@/constants/usStates'
-import type { InsuredCreate, InsuredType } from '@/types/insured.types'
+import { BUSINESS_ENTITY_TYPE_LABELS, type InsuredCreate, type InsuredType } from '@/types/insured.types'
 
 export function InsuredCreatePage() {
   const navigate = useNavigate()
@@ -61,9 +61,21 @@ export function InsuredCreatePage() {
               <input {...register('companyName', { required: 'Required' })} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               {errors.companyName && <p className="text-xs text-red-600 mt-1">{errors.companyName.message}</p>}
             </div>
-            <div className="w-1/2">
-              <label className="block text-sm font-medium text-slate-700 mb-1">USDOT #</label>
-              <input {...register('usDotNumber')} inputMode="numeric" placeholder="Optional" className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Entity Type</label>
+                <select {...register('entityType', { setValueAs: (v) => v || undefined })} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">— Select —</option>
+                  {(Object.keys(BUSINESS_ENTITY_TYPE_LABELS) as (keyof typeof BUSINESS_ENTITY_TYPE_LABELS)[]).map((k) => (
+                    <option key={k} value={k}>{BUSINESS_ENTITY_TYPE_LABELS[k]}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-500 mt-1">Prints as "Form of business" on the GL dec.</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">USDOT #</label>
+                <input {...register('usDotNumber')} inputMode="numeric" placeholder="Optional" className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
             </div>
           </div>
         )}

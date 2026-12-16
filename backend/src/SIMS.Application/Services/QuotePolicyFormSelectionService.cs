@@ -22,11 +22,119 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
 
     public async Task<Result<IReadOnlyList<QuotePolicyFormSelectionDto>>> GetOrSeedAsync(Guid quoteId)
     {
-        var existing = await GetSelectionsAsync(quoteId);
-        if (existing.Count > 0)
-            return Result<IReadOnlyList<QuotePolicyFormSelectionDto>>.Success(existing);
+        var hasSelections = await Db.Set<QuotePolicyFormSelection>().AnyAsync(f => f.QuoteId == quoteId);
+        if (!hasSelections)
+            return await ResetFromPackageAsync(quoteId);
 
-        return await ResetFromPackageAsync(quoteId);
+        await SyncConditionalFormsAsync(quoteId);
+        return Result<IReadOnlyList<QuotePolicyFormSelectionDto>>.Success(await GetSelectionsAsync(quoteId));
+    }
+
+    /// <summary>
+    /// Re-evaluates the package's Conditional forms against the quote as it stands now. The form list is
+    /// seeded the first time the Forms tab opens, often before AI counts, named interests or endorsement
+    /// limits are entered, so a form whose trigger became true later must be added and a system-added
+    /// one whose trigger became false must drop off. Rows a user added, and Mandatory/AdHoc rows, are
+    /// left alone; a triggered row the user unticked stays unticked.
+    /// </summary>
+    private async Task SyncConditionalFormsAsync(Guid quoteId)
+    {
+        var quote = await LoadQuoteForTriggersAsync(quoteId);
+        // Forms are fixed once bound (bind runs this sync first); later submission edits such as
+        // endorsements must not reshape a bound policy's packet.
+        if (quote == null || quote.Status is QuoteStatus.Bound or QuoteStatus.Cancelled or QuoteStatus.Declined or QuoteStatus.Expired)
+            return;
+
+        var package = await FindPackageAsync(quote);
+        if (package == null)
+            return;
+
+        var snapshot = await LatestSnapshotAsync(quoteId);
+        var selections = await Db.Set<QuotePolicyFormSelection>().Where(f => f.QuoteId == quoteId).ToListAsync();
+        var conditional = package.Forms.Where(f => f.FormType == PolicyFormType.Conditional).ToList();
+        var changed = false;
+
+        foreach (var form in conditional)
+        {
+            var fires = EvaluateTriggerCondition(form.TriggerConditionJson, quote, snapshot);
+            var rows = selections.Where(s => s.PolicyFormTemplateId == form.PolicyFormTemplateId).ToList();
+
+            if (fires && rows.Count == 0)
+            {
+                var row = new QuotePolicyFormSelection
+                {
+                    QuoteId = quoteId,
+                    PolicyFormTemplateId = form.PolicyFormTemplateId,
+                    SequenceOrder = 0,
+                    FormType = form.FormType,
+                    IsIncluded = true,
+                    IsSystemGenerated = true,
+                    TriggerConditionJson = form.TriggerConditionJson,
+                    Notes = form.Notes,
+                };
+                Db.Set<QuotePolicyFormSelection>().Add(row);
+                selections.Add(row);
+                changed = true;
+            }
+            else if (!fires)
+            {
+                foreach (var row in rows.Where(r => r.IsSystemGenerated && r.FormType == PolicyFormType.Conditional))
+                {
+                    Db.Set<QuotePolicyFormSelection>().Remove(row);
+                    selections.Remove(row);
+                    changed = true;
+                }
+            }
+        }
+
+        if (!changed)
+            return;
+
+        // Keep the packet in package order; forms not in the package keep their place after them.
+        var packageOrder = package.Forms
+            .GroupBy(f => f.PolicyFormTemplateId)
+            .ToDictionary(g => g.Key, g => g.Min(f => f.SequenceOrder));
+        var sequence = 1;
+        foreach (var row in selections
+                     .OrderBy(r => packageOrder.TryGetValue(r.PolicyFormTemplateId, out var order) ? order : int.MaxValue)
+                     .ThenBy(r => r.SequenceOrder))
+        {
+            row.SequenceOrder = sequence++;
+        }
+
+        await Db.SaveChangesAsync();
+    }
+
+    private Task<Quote?> LoadQuoteForTriggersAsync(Guid quoteId)
+        => Db.Set<Quote>()
+            .Include(q => q.Submission).ThenInclude(s => s.AdditionalInterests)
+            .Include(q => q.Submission).ThenInclude(s => s.Insured)
+            .Include(q => q.Submission).ThenInclude(s => s.Locations)
+            .Include(q => q.Submission).ThenInclude(s => s.GLClassifications)
+            .Include(q => q.Submission).ThenInclude(s => s.GLCoverages)
+            .Include(q => q.Submission).ThenInclude(s => s.AdditionalInterestBlankets)
+            .FirstOrDefaultAsync(q => q.Id == quoteId);
+
+    private Task<QuoteRatingSnapshot?> LatestSnapshotAsync(Guid quoteId)
+        => Db.Set<QuoteRatingSnapshot>()
+            .Where(s => s.QuoteId == quoteId)
+            .OrderByDescending(s => s.RatedAt)
+            .FirstOrDefaultAsync();
+
+    private Task<PolicyPackageConfiguration?> FindPackageAsync(Quote quote)
+    {
+        var state = ResolvePackageState(quote);
+        return Db.Set<PolicyPackageConfiguration>()
+            .Include(p => p.Forms).ThenInclude(f => f.PolicyFormTemplate)
+            .Where(p => p.IsActive
+                && p.CarrierId == quote.CarrierId
+                && p.LineOfBusiness == quote.LineOfBusiness
+                && (p.State == state || p.State == null)
+                && (p.ProgramConfigurationId == quote.ProgramId || p.ProgramConfigurationId == null))
+            .OrderByDescending(p => p.ProgramConfigurationId == quote.ProgramId ? 1 : 0)
+            .ThenByDescending(p => p.State == state ? 1 : 0)
+            .ThenByDescending(p => p.UpdatedAt)
+            .FirstOrDefaultAsync();
     }
 
     public async Task<Result<IReadOnlyList<QuotePolicyFormSelectionDto>>> SaveAsync(Guid quoteId, IReadOnlyList<QuotePolicyFormSelectionUpsertDto> forms)
@@ -67,14 +175,7 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
 
     public async Task<Result<IReadOnlyList<QuotePolicyFormSelectionDto>>> ResetFromPackageAsync(Guid quoteId)
     {
-        var quote = await Db.Set<Quote>()
-            .Include(q => q.Submission).ThenInclude(s => s.AdditionalInterests)
-            .Include(q => q.Submission).ThenInclude(s => s.Insured)
-            .Include(q => q.Submission).ThenInclude(s => s.Locations)
-            .Include(q => q.Submission).ThenInclude(s => s.GLClassifications)
-            .Include(q => q.Submission).ThenInclude(s => s.GLCoverages)
-            .Include(q => q.Submission).ThenInclude(s => s.AdditionalInterestBlankets)
-            .FirstOrDefaultAsync(q => q.Id == quoteId);
+        var quote = await LoadQuoteForTriggersAsync(quoteId);
 
         if (quote == null)
             return Result<IReadOnlyList<QuotePolicyFormSelectionDto>>.Failure("NOT_FOUND", "Quote not found.");
@@ -82,23 +183,8 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
         var existing = await Db.Set<QuotePolicyFormSelection>().Where(f => f.QuoteId == quoteId).ToListAsync();
         Db.Set<QuotePolicyFormSelection>().RemoveRange(existing);
 
-        var snapshot = await Db.Set<QuoteRatingSnapshot>()
-            .Where(s => s.QuoteId == quoteId)
-            .OrderByDescending(s => s.RatedAt)
-            .FirstOrDefaultAsync();
-
-        var state = ResolvePackageState(quote);
-        var package = await Db.Set<PolicyPackageConfiguration>()
-            .Include(p => p.Forms).ThenInclude(f => f.PolicyFormTemplate)
-            .Where(p => p.IsActive
-                && p.CarrierId == quote.CarrierId
-                && p.LineOfBusiness == quote.LineOfBusiness
-                && (p.State == state || p.State == null)
-                && (p.ProgramConfigurationId == quote.ProgramId || p.ProgramConfigurationId == null))
-            .OrderByDescending(p => p.ProgramConfigurationId == quote.ProgramId ? 1 : 0)
-            .ThenByDescending(p => p.State == state ? 1 : 0)
-            .ThenByDescending(p => p.UpdatedAt)
-            .FirstOrDefaultAsync();
+        var snapshot = await LatestSnapshotAsync(quoteId);
+        var package = await FindPackageAsync(quote);
 
         if (package != null)
         {
@@ -220,6 +306,8 @@ public class QuotePolicyFormSelectionService : IQuotePolicyFormSelectionService
             "Submission.LossPayeeCount" => quote.Submission.AdditionalInterests.Count(i => !i.IsDeleted && i.LineOfBusiness == quote.LineOfBusiness && i.LossPayee),
             "Submission.GLClassificationCount" => quote.Submission.GLClassifications.Count(c => !c.IsDeleted),
             "Submission.GLIncludeTria" => quote.Submission.GLCoverages?.IncludeTria,
+            "Submission.GLLoggingLumberingLimit" => quote.Submission.GLCoverages?.LoggingLumberingLimit ?? 0m,
+            "Submission.NamedInsuredCount" => NamedInterests(quote).Count(i => i.NamedInsured),
             "Submission.BlanketAdditionalInsured" => HasBlanket(quote, b => b.AdditionalInsured, gl => gl.AiBlanket),
             "Submission.BlanketWaiverOfSubrogation" => HasBlanket(quote, b => b.WaiverOfSubrogation, gl => gl.WosBlanket),
             "Submission.PrimaryNonContributory" => HasBlanket(quote, b => b.PrimaryNonContributory, gl => gl.PrimaryNonContributory)
