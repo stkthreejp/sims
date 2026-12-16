@@ -1253,7 +1253,12 @@ public class PolicyService : IPolicyService
         return Result<PolicyTransactionDto>.Success(MapToTransactionDto(transaction));
     }
 
-    public async Task<Result<PolicyDto>> CompleteCancellationAsync(Guid policyId, Guid transactionId, CompleteCancellationDto dto, UserAccessScope access)
+    public async Task<Result<PolicyDto>> CompleteCancellationAsync(
+        Guid policyId,
+        Guid transactionId,
+        CompleteCancellationDto dto,
+        UserAccessScope access,
+        IReadOnlyCollection<string>? currentUserPermissions = null)
     {
         var db = Db;
         var policy = await db.Set<Policy>()
@@ -1300,6 +1305,13 @@ public class PolicyService : IPolicyService
                 return Result<PolicyDto>.Failure("INVALID_RETURN_PREMIUM", "The return premium must be zero or negative and no more than the written premium.");
             returnPremium = Math.Round(dto.ReturnPremiumOverride.Value, 2);
             overrideNote = $"Return premium override: {dto.OverrideReason.Trim()} (calculated {calc.ReturnPremium:C0})";
+
+            // Only an overridden return needs underwriting authority; calculated pro-rata,
+            // short-rate and flat returns do not (business rule, 2026-12-16).
+            var authorityGate = await EnsureReturnPremiumOverrideAuthorityAsync(
+                policy, transaction, calc, returnPremium, dto.OverrideReason.Trim(), access.UserId, currentUserPermissions ?? Array.Empty<string>());
+            if (!authorityGate.IsSuccess)
+                return Result<PolicyDto>.Failure(authorityGate.ErrorCode!, authorityGate.ErrorMessage!);
         }
 
         await using var dbTransaction = await db.Database.BeginTransactionAsync();
@@ -2574,6 +2586,48 @@ public class PolicyService : IPolicyService
                     transaction.PremiumChange,
                     transaction.NewTotalPremium,
                     Threshold = LargeEndorsementPremiumChangeThreshold
+                }),
+                null),
+            currentUserPermissions,
+            currentUserId);
+
+        return authority.Allowed
+            ? Result.Success()
+            : Result.Failure("AUTHORITY_APPROVAL_REQUIRED", authority.Message);
+    }
+
+    private async Task<Result> EnsureReturnPremiumOverrideAuthorityAsync(
+        Policy policy,
+        PolicyTransaction transaction,
+        ReturnPremiumCalculation calculation,
+        decimal bookedReturnPremium,
+        string reason,
+        Guid currentUserId,
+        IReadOnlyCollection<string> currentUserPermissions)
+    {
+        var authorityApproval = (IAuthorityApprovalService?)_sp.GetService(typeof(IAuthorityApprovalService));
+        if (authorityApproval == null)
+            return Result.Success();
+
+        var authority = await authorityApproval.EvaluateAsync(
+            new AuthorityApprovalEvaluationRequest(
+                AuthorityApprovalTargetType.Policy,
+                policy.Id,
+                "policy.cancellation.return-premium-override",
+                "Return premium override",
+                AppPermissions.UnderwritingAuthorityApprove,
+                "ReturnPremiumOverride",
+                "Overriding the calculated return premium requires underwriting authority approval.",
+                JsonSerializer.Serialize(new
+                {
+                    PolicyId = policy.Id,
+                    policy.PolicyNumber,
+                    TransactionId = transaction.Id,
+                    transaction.TransactionNumber,
+                    calculation.Method,
+                    CalculatedReturnPremium = calculation.ReturnPremium,
+                    OverrideReturnPremium = bookedReturnPremium,
+                    Reason = reason,
                 }),
                 null),
             currentUserPermissions,

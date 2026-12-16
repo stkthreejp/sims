@@ -1129,6 +1129,41 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task CompleteCancellation_OverriddenReturnRequiresAuthorityApproval()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+        var request = new CompleteCancellationDto
+        {
+            CompletedDate = new DateOnly(2026, 7, 1),
+            ReturnPremiumOverride = -300m,
+            OverrideReason = "Agreed with insured",
+        };
+
+        var blocked = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id, request, UserAccessScope.All(fixture.UserId));
+
+        Assert.Equal("AUTHORITY_APPROVAL_REQUIRED", blocked.ErrorCode);
+        Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
+        Assert.Empty(invoicing.BindRequests);
+        var approval = await db.Set<AuthorityApprovalRequest>().SingleAsync();
+        Assert.Equal("policy.cancellation.return-premium-override", approval.ActionCode);
+        Assert.Equal("ReturnPremiumOverride", approval.ApprovalType);
+
+        approval.Status = AuthorityApprovalStatus.Approved;
+        approval.DecisionById = Guid.NewGuid();
+        approval.DecisionAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        var completed = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id, request, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(completed.IsSuccess, $"{completed.ErrorCode}: {completed.ErrorMessage}");
+        Assert.Equal(-300m, Assert.Single(invoicing.BindRequests).GrossPremium);
+    }
+
+    [Fact]
     public async Task CancelThenReinstateOnCancellationDate_NetsToZero()
     {
         await using var db = CreateDb();
