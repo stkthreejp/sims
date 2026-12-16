@@ -18,6 +18,8 @@ import type {
   WrittenPremium,
   SubmissionPipeline,
   UwWorkload,
+  LicenseExpirationRow,
+  OpenSubjectivityRow,
 } from '@/types/report.types'
 
 const BASE = '/reports'
@@ -78,3 +80,9 @@ export const getSubmissionPipeline = (dateFrom?: string, dateTo?: string): Promi
 
 export const getUwWorkload = (): Promise<UwWorkload> =>
   apiClient.get(`${BASE}/production/uw-workload`).then(r => r.data)
+
+export const getLicenseExpirations = (withinDays: number): Promise<LicenseExpirationRow[]> =>
+  apiClient.get(`${BASE}/compliance/license-expirations`, { params: { withinDays } }).then(r => r.data)
+
+export const getOpenSubjectivities = (): Promise<OpenSubjectivityRow[]> =>
+  apiClient.get(`${BASE}/compliance/open-subjectivities`).then(r => r.data)

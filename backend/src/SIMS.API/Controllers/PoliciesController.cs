@@ -202,6 +202,14 @@ public class PoliciesController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpPost("{id:guid}/cancellations/{txnId:guid}/proof-of-mailing")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> RecordProofOfMailing(Guid id, Guid txnId, [FromBody] RecordProofOfMailingDto dto)
+    {
+        var result = await _policies.RecordCancellationProofOfMailingAsync(id, txnId, dto, CurrentAccess);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
     [HttpGet("{id:guid}/cancellations/{txnId:guid}/return-premium")]
     [Authorize(Policy = AppPermissions.PoliciesCancel)]
     public async Task<IActionResult> GetReturnPremiumPreview(Guid id, Guid txnId, [FromQuery] string? method)

@@ -102,12 +102,32 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
 
     // ── Tag replacement ───────────────────────────────────────────────────────
 
-    public async Task<Result<GeneratedDocumentDto>> GenerateForPolicyTransactionAsync(
+    public Task<Result<GeneratedDocumentDto>> GenerateForPolicyTransactionAsync(
         Guid templateId,
         Guid policyId,
         Guid policyTransactionId,
         DocumentType documentType,
         Guid userId)
+        => GeneratePolicyTransactionDocumentAsync(templateId, policyId, policyTransactionId, documentType, userId, null, null);
+
+    public Task<Result<GeneratedDocumentDto>> GenerateNoticeCopyAsync(
+        Guid templateId,
+        Guid policyId,
+        Guid policyTransactionId,
+        DocumentType documentType,
+        Guid userId,
+        IReadOnlyDictionary<string, object?> overrideValues,
+        string fileNameSuffix)
+        => GeneratePolicyTransactionDocumentAsync(templateId, policyId, policyTransactionId, documentType, userId, overrideValues, fileNameSuffix);
+
+    private async Task<Result<GeneratedDocumentDto>> GeneratePolicyTransactionDocumentAsync(
+        Guid templateId,
+        Guid policyId,
+        Guid policyTransactionId,
+        DocumentType documentType,
+        Guid userId,
+        IReadOnlyDictionary<string, object?>? overrideValues,
+        string? fileNameSuffix)
     {
         var template = await Db.Set<DocumentTemplate>().FindAsync(templateId);
         if (template == null)
@@ -120,6 +140,9 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
         {
             data = await BuildDataDictionaryAsync(TemplateEntityType.Policy, policyId);
             await AddPolicyTransactionDataAsync(data, policyTransactionId);
+            if (overrideValues != null)
+                foreach (var (key, value) in overrideValues)
+                    data.Values[key] = value;
         }
         catch (Exception ex)
         {
@@ -143,7 +166,8 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
         if (target == null)
             return Result<GeneratedDocumentDto>.Failure("POLICY_NOT_FOUND", "Policy not found.");
 
-        var fileName = $"{SanitizeFileName(template.Name)}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";
+        var suffix = string.IsNullOrWhiteSpace(fileNameSuffix) ? string.Empty : $"_{SanitizeFileName(fileNameSuffix)}";
+        var fileName = $"{SanitizeFileName(template.Name)}{suffix}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";
         using var stream = new MemoryStream(pdfBytes);
         var attachmentResult = await _attachments.CreateGeneratedAsync(
             target.Value.EntityType,
@@ -565,6 +589,7 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
         AddCarrierTagAliases(d, carrier);
         AddSubmissionRepeatingValues(data, policy.Submission, policy.LineOfBusiness);
         await AddPolicyFormRepeatingValuesAsync(data, policy.BoundQuoteId);
+        await AddSubjectivityRepeatingValuesAsync(data, policy.BoundQuoteId);
 
         await AddLegalCancellationDataAsync(d, insured.State, cancellation?.CancellationLegalRequirementSnapshotJson);
     }
@@ -582,6 +607,18 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
         d["TransactionStatus"] = transaction.Status.ToString();
         d["TransactionEffectiveDate"] = transaction.EffectiveDate;
 
+        // Who this copy of the document is addressed to. The named insured by default; notice
+        // copies for loss payees / additional insureds replace these (WS13).
+        d["Recipient.Name"] = d.GetValueOrDefault("InsuredName");
+        d["Recipient.AddressLine1"] = d.GetValueOrDefault("InsuredAddressLine1");
+        d["Recipient.AddressLine2"] = d.GetValueOrDefault("InsuredAddressLine2");
+        d["Recipient.City"] = d.GetValueOrDefault("InsuredCity");
+        d["Recipient.State"] = d.GetValueOrDefault("InsuredState");
+        d["Recipient.ZipCode"] = d.GetValueOrDefault("InsuredZip");
+        d["Recipient.FullAddress"] = d.GetValueOrDefault("InsuredFullAddress");
+        d["Recipient.Role"] = "Named Insured";
+        d["Recipient.IsCopy"] = "No";
+
         await InvoiceMergeData.AddAsync(Db, data, policyTransactionId);
 
         if (transaction.TransactionType == TransactionType.Endorsement)
@@ -597,6 +634,12 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
             d["CancellationMailingDays"] = cancellation.MailingDays;
             d["CancellationEffectiveDate"] = cancellation.CancellationEffectiveDate;
             d["CancellationMethod"] = cancellation.Method;
+            d["CancellationStatutoryMinimumNoticeDays"] = cancellation.StatutoryMinimumNoticeDays;
+            d["CancellationStatutoryMinimumMailingDays"] = cancellation.StatutoryMinimumMailingDays;
+            d["CancellationStatutoryCitation"] = cancellation.StatutoryCitation ?? string.Empty;
+            d["CancellationMailedDate"] = cancellation.MailedDate;
+            d["CancellationProofOfMailingMethod"] = cancellation.ProofOfMailingMethod ?? string.Empty;
+            d["CancellationProofOfMailingReference"] = cancellation.ProofOfMailingReference ?? string.Empty;
 
             d["cancellation.reasonCode"] = cancellation.ReasonCode;
             d["cancellation.reasonLabel"] = cancellation.ReasonLabel;
@@ -983,6 +1026,33 @@ public class DocumentGenerationService : IDocumentGenerationService, ILossRunDoc
                 ["Status"] = f.IsIncluded ? "Included" : "Excluded",
             } as IReadOnlyDictionary<string, object?>)
             .ToList();
+    }
+
+    /// <summary>
+    /// {{#Subjectivities}} lists every quote condition; {{#OpenSubjectivities}} only those not yet
+    /// cleared (for the binder, WS13a). Each row: Text, Required, Status, DueDate.
+    /// </summary>
+    private async Task AddSubjectivityRepeatingValuesAsync(DocumentMergeData data, Guid quoteId)
+    {
+        var conditions = await Db.Set<QuoteUWWriteupCondition>()
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted && c.Writeup.QuoteId == quoteId && !c.Writeup.IsDeleted)
+            .OrderBy(c => c.SortOrder)
+            .ToListAsync();
+
+        IReadOnlyDictionary<string, object?> Row(QuoteUWWriteupCondition c) => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Text"] = c.Text,
+            ["Required"] = c.Required ? "Yes" : "No",
+            ["Status"] = c.Satisfied ? "Cleared" : "Open",
+            ["DueDate"] = c.DueDate?.ToString("MM/dd/yyyy") ?? string.Empty,
+            ["ClearedDate"] = c.SatisfiedAt?.ToString("MM/dd/yyyy") ?? string.Empty,
+        };
+
+        data.RepeatingValues["Subjectivities"] = conditions.Select(Row).ToList();
+        data.RepeatingValues["OpenSubjectivities"] = conditions.Where(c => !c.Satisfied).Select(Row).ToList();
+        data.Values["OpenSubjectivityCount"] = conditions.Count(c => !c.Satisfied);
+        data.Values["HasOpenSubjectivities"] = conditions.Any(c => !c.Satisfied) ? "Yes" : "No";
     }
 
     private static string FormatAddress(params string?[] parts)

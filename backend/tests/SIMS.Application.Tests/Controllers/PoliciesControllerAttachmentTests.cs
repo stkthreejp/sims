@@ -152,6 +152,7 @@ public class PoliciesControllerAttachmentTests
         public Task<Result<QuoteDto>> CreateRenewalQuoteAsync(Guid policyId, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyDto>> CancelAsync(Guid policyId, CancelPolicyDto dto, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyTransactionDto>> IssueCancellationNoticeAsync(Guid policyId, IssueCancellationNoticeDto dto, UserAccessScope access) => throw new NotImplementedException();
+        public Task<Result<PolicyTransactionDto>> RecordCancellationProofOfMailingAsync(Guid policyId, Guid transactionId, RecordProofOfMailingDto dto, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<ReturnPremiumPreviewDto>> GetReturnPremiumPreviewAsync(Guid policyId, Guid transactionId, string? method, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<ReinstatementPreviewDto>> GetReinstatementPreviewAsync(Guid policyId, DateOnly reinstatedDate, UserAccessScope access) => throw new NotImplementedException();
         public Task<Result<PolicyDto>> CompleteCancellationAsync(Guid policyId, Guid transactionId, CompleteCancellationDto dto, UserAccessScope access, IReadOnlyCollection<string>? currentUserPermissions = null) => throw new NotImplementedException();

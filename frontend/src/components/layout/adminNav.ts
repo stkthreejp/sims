@@ -57,6 +57,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { to: '/admin/surplus-lines', label: 'Surplus Lines', icon: FileCheck2, description: 'State filing broker, license, wording and fees.', visible: (p) => p.canManageSystem },
       { to: '/admin/company-licenses', label: 'Company Licenses', icon: BadgeCheck, description: 'Surplus lines licenses for SMM and brokers.', visible: (p) => p.canManageSystem },
+      { to: '/admin/notice-rules', label: 'Notice Rules', icon: Calendar, description: 'Statutory minimum notice days for cancellations and non-renewals.', visible: (p) => p.canManageSystem },
       { to: '/admin/legal-requirements', label: 'Legal Tracker', icon: BookOpenCheck, description: 'Cancellation and non-renewal requirements.', visible: (p) => p.canManageSystem },
     ],
   },

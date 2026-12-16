@@ -6025,6 +6025,89 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("notes", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.NoticeRequirementRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Citation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("citation");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly>("EffectiveDate")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_date");
+
+                    b.Property<DateOnly?>("ExpirationDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiration_date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("LineOfBusiness")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("line_of_business");
+
+                    b.Property<int>("MinimumMailingDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_mailing_days");
+
+                    b.Property<int>("MinimumNoticeDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_notice_days");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("NoticeType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("notice_type");
+
+                    b.Property<string>("ReasonScope")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("reason_scope");
+
+                    b.Property<string>("StateCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("state_code");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StateCode", "NoticeType");
+
+                    b.ToTable("notice_requirement_rules", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.OutboundCommunication", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6316,6 +6399,9 @@ namespace SIMS.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AdditionalInterestCopyCount")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly>("CancellationEffectiveDate")
                         .HasColumnType("date");
 
@@ -6334,6 +6420,9 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<string>("LegalRequirementSnapshotJson")
                         .HasColumnType("text");
 
+                    b.Property<DateOnly?>("MailedDate")
+                        .HasColumnType("date");
+
                     b.Property<int>("MailingDays")
                         .HasColumnType("integer");
 
@@ -6348,11 +6437,31 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<int>("NoticeRequirementDays")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("NoticeRuleId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("NoticeTemplateId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("PolicyTransactionId")
                         .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProofOfMailingAttachmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofOfMailingMethod")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("ProofOfMailingRecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ProofOfMailingRecordedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofOfMailingReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("ReasonCategory")
                         .IsRequired()
@@ -6380,6 +6489,16 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<string>("ResolvedReasonLanguage")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("StatutoryCitation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("StatutoryMinimumMailingDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("StatutoryMinimumNoticeDays")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -8113,6 +8232,11 @@ namespace SIMS.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ClearanceNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("clearance_note");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -8120,6 +8244,10 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
@@ -8132,6 +8260,19 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<bool>("Satisfied")
                         .HasColumnType("boolean")
                         .HasColumnName("satisfied");
+
+                    b.Property<DateTime?>("SatisfiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("satisfied_at");
+
+                    b.Property<Guid?>("SatisfiedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("satisfied_by_id");
+
+                    b.Property<string>("SatisfiedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("satisfied_by_name");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")

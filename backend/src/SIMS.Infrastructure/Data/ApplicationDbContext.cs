@@ -51,6 +51,7 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
     public DbSet<ProgramCarrierLineOfBusiness> ProgramCarrierLinesOfBusiness => Set<ProgramCarrierLineOfBusiness>();
     public DbSet<ProgramCarrierLobState> ProgramCarrierLobStates => Set<ProgramCarrierLobState>();
     public DbSet<SurplusLinesStateSetup> SurplusLinesStateSetups => Set<SurplusLinesStateSetup>();
+    public DbSet<NoticeRequirementRule> NoticeRequirementRules => Set<NoticeRequirementRule>();
     public DbSet<BordereauxProfile> BordereauxProfiles => Set<BordereauxProfile>();
     public DbSet<BordereauxRun> BordereauxRuns => Set<BordereauxRun>();
     public DbSet<UnderwritingGuidelineDocument> UnderwritingGuidelineDocuments => Set<UnderwritingGuidelineDocument>();
@@ -253,6 +254,7 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
         builder.Entity<DocumentTemplate>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<PolicyFormTemplate>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<CompanyLicense>().HasQueryFilter(e => !e.IsDeleted);
+        builder.Entity<NoticeRequirementRule>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<PolicyFormFieldMapping>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<PolicyPackageConfiguration>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<PolicyPackageForm>().HasQueryFilter(e => !e.IsDeleted);

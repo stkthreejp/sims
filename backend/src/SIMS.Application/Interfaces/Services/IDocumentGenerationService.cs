@@ -12,6 +12,21 @@ public interface IDocumentGenerationService
     /// </summary>
     Task<Result<GeneratedDocumentDto>> GenerateAsync(Guid templateId, TemplateEntityType entityType, Guid entityId, DocumentType? documentType, Guid userId);
     Task<Result<GeneratedDocumentDto>> GenerateForPolicyTransactionAsync(Guid templateId, Guid policyId, Guid policyTransactionId, DocumentType documentType, Guid userId);
+
+    /// <summary>
+    /// A second copy of a transaction document for another recipient (e.g. a loss payee's copy of a
+    /// cancellation notice). <paramref name="overrideValues"/> replace merge values such as
+    /// <c>Recipient.Name</c>; <paramref name="fileNameSuffix"/> tells the copies apart.
+    /// </summary>
+    Task<Result<GeneratedDocumentDto>> GenerateNoticeCopyAsync(
+        Guid templateId,
+        Guid policyId,
+        Guid policyTransactionId,
+        DocumentType documentType,
+        Guid userId,
+        IReadOnlyDictionary<string, object?> overrideValues,
+        string fileNameSuffix)
+        => GenerateForPolicyTransactionAsync(templateId, policyId, policyTransactionId, documentType, userId);
 }
 
 public sealed record GeneratedDocumentDto(string Url, AttachmentDto Attachment);

@@ -107,6 +107,10 @@ export interface WriteupCondition {
   required: boolean
   satisfied: boolean
   sortOrder: number
+  dueDate?: string | null
+  satisfiedAt?: string | null
+  satisfiedByName?: string | null
+  clearanceNote?: string | null
 }
 
 export interface UWWriteupDto {

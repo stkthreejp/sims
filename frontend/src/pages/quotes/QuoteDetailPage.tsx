@@ -61,12 +61,6 @@ function fmtFull(n: number | null | undefined) {
   return formatCurrency(n)
 }
 
-function formatRequiredChecklistBlockers(items: QuoteChecklistItem[], stageLabel: string) {
-  const labels = items.slice(0, 3).map((item) => item.label)
-  const suffix = items.length > 3 ? ` and ${items.length - 3} more` : ''
-  return `Complete required ${stageLabel} item${items.length === 1 ? '' : 's'}: ${labels.join(', ')}${suffix}.`
-}
-
 function parseLineInputs(inputs: string): Record<string, unknown> | null {
   try {
     return JSON.parse(inputs)
@@ -625,6 +619,18 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
     effectiveDate: effectiveDate.slice(0, 10),
     expirationDate: expirationDate.slice(0, 10),
   })
+  const [subjectTo, setSubjectTo] = useState(false)
+
+  // What still stands in the way (WS13/13a): licensing hard-blocks; open bind checklist items and
+  // Required subjectivities can be bound "subject to" with underwriting authority.
+  const { data: requirements, isLoading: requirementsLoading } = useQuery({
+    queryKey: ['quotes', quoteId, 'bind-requirements', form.boundDate],
+    queryFn: () => quotesApi.getBindRequirements(quoteId, form.boundDate || undefined),
+    enabled: !!form.boundDate,
+  })
+  const hardIssues = requirements?.issues.filter((i) => !i.canBindSubjectTo) ?? []
+  const softIssues = requirements?.issues.filter((i) => i.canBindSubjectTo) ?? []
+  const requirementsBlock = requirementsLoading || hardIssues.length > 0 || (softIssues.length > 0 && !subjectTo)
 
   // Bind creates a policy + invoice, so guard against date mistakes that would be
   // expensive to unwind: expiration must be after effective, and a bound date far in
@@ -640,7 +646,7 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
   })()
 
   const bindMutation = useMutation({
-    mutationFn: () => quotesApi.bind(quoteId, form),
+    mutationFn: () => quotesApi.bind(quoteId, { ...form, bindSubjectToOpenRequirements: subjectTo && softIssues.length > 0 }),
     onSuccess: (bound) => {
       qc.invalidateQueries({ queryKey: ['quotes', quoteId] })
       qc.invalidateQueries({ queryKey: ['quotes', 'by-submission'] })
@@ -667,6 +673,13 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
       if (data?.errorCode === 'REFERRAL_REQUIRED') {
         toast.error('Required underwriting referrals are still open. Resolve referrals before binding.')
         return
+      }
+      if (data?.errorCode === 'AUTHORITY_APPROVAL_REQUIRED') {
+        toast.error('Binding subject to open items needs underwriting authority. An approval request was sent; bind again once it is approved.')
+        return
+      }
+      if (data?.errorCode === 'BIND_REQUIREMENTS_INCOMPLETE' || data?.errorCode?.startsWith('AGENT_LICENSE') || data?.errorCode === 'SL_BROKER_LICENSE_EXPIRED') {
+        qc.invalidateQueries({ queryKey: ['quotes', quoteId, 'bind-requirements'] })
       }
       if (data?.errorCode === 'UNDERWRITING_CONTROL_BLOCKED') {
         qc.invalidateQueries({ queryKey: ['underwriting-control-enforcement', 'Quote', quoteId] })
@@ -703,12 +716,34 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
               {dateError}
             </div>
           )}
+          {hardIssues.length > 0 && (
+            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--bad-fg)', background: 'var(--bad-bg)', color: 'var(--bad-fg)' }}>
+              <div className="font-semibold">Can't bind yet</div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {hardIssues.map((i) => <li key={`${i.code}-${i.label}`}>{i.message}</li>)}
+              </ul>
+            </div>
+          )}
+          {softIssues.length > 0 && (
+            <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--warn-fg)', background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>
+              <div className="font-semibold">Open before bind</div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {softIssues.map((i) => <li key={`${i.code}-${i.label}`}>{i.kind === 'Subjectivity' ? 'Subjectivity: ' : 'Checklist: '}{i.label}</li>)}
+              </ul>
+              {hardIssues.length === 0 && (
+                <label className="mt-2 flex items-start gap-2 font-medium">
+                  <input type="checkbox" checked={subjectTo} onChange={(e) => setSubjectTo(e.target.checked)} className="mt-0.5" />
+                  <span>Bind subject to these open items. Needs underwriting authority; they stay open on the policy until cleared.</span>
+                </label>
+              )}
+            </div>
+          )}
         </div>
         <div className="sims-modal-foot">
           <Btn variant="outline" onClick={onClose}>Cancel</Btn>
           <Btn
             variant="primary"
-            disabled={bindMutation.isPending || !form.boundDate || !form.effectiveDate || !form.expirationDate || !!dateError}
+            disabled={bindMutation.isPending || !form.boundDate || !form.effectiveDate || !form.expirationDate || !!dateError || requirementsBlock}
             onClick={() => bindMutation.mutate()}
           >
             {bindMutation.isPending ? 'Binding…' : 'Confirm bind'}
@@ -1253,7 +1288,6 @@ export function QuoteDetailPage() {
   const isAutoPhysicalDamage = quote.lineOfBusiness === 'AutoPhysicalDamage'
   const isGeneralLiability = quote.lineOfBusiness === 'GeneralLiability'
   const isAuto = AUTO_LOBS.has(quote.lineOfBusiness)
-  const openBlockers = checklist.filter((i) => i.isBlocker && !i.isCompleted)
   const openRequiredReferrals = referralSummary?.referrals.filter((referral) => referral.required && referral.status === 'Open').length ?? 0
   const includedPolicyFormCount = policyForms.filter((form) => form.isIncluded).length
   const hasSelectedPolicyForms = includedPolicyFormCount > 0
@@ -1298,9 +1332,7 @@ export function QuoteDetailPage() {
           ? 'Select policy forms before binding.'
           : openRequiredReferrals > 0
             ? `${openRequiredReferrals} required underwriting referral${openRequiredReferrals !== 1 ? 's' : ''} open.`
-            : openBlockers.length > 0
-              ? formatRequiredChecklistBlockers(openBlockers, 'bind')
-              : null
+            : null
   const canBind = bindUnavailableReason == null
   const showBindAction = !isEndorsementDraft && quote.status !== 'Bound' && quote.status !== 'Declined' && quote.status !== 'Cancelled' && quote.status !== 'Expired'
 

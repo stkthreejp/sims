@@ -169,7 +169,7 @@ public class QuotesController : ControllerBase
     [Authorize(Policy = AppPermissions.PoliciesBind)]
     public async Task<IActionResult> Bind(Guid id, [FromBody] QuoteBindDto dto)
     {
-        var result = await _quoteService.BindAsync(id, dto, CurrentAccess);
+        var result = await _quoteService.BindAsync(id, dto, CurrentAccess, User.PermissionNames());
         return result.ToHttpResult(this);
     }
 

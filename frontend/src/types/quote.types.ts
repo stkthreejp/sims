@@ -175,6 +175,43 @@ export interface QuoteBind {
   boundDate: string
   effectiveDate: string
   expirationDate: string
+  /** Bind with open checklist items / Required subjectivities. Needs underwriting authority. */
+  bindSubjectToOpenRequirements?: boolean
+}
+
+export interface BindRequirementIssue {
+  code: string
+  /** Checklist, Subjectivity or License */
+  kind: string
+  label: string
+  message: string
+  canBindSubjectTo: boolean
+}
+
+export interface BindRequirements {
+  canBind: boolean
+  canBindSubjectTo: boolean
+  issues: BindRequirementIssue[]
+}
+
+export interface Subjectivity {
+  id: string
+  quoteId: string
+  text: string
+  required: boolean
+  satisfied: boolean
+  dueDate: string | null
+  isOverdue: boolean
+  satisfiedAt: string | null
+  satisfiedByName: string | null
+  clearanceNote: string | null
+  sortOrder: number
+}
+
+export interface UpdateSubjectivityClearance {
+  satisfied: boolean
+  note?: string | null
+  dueDate?: string | null
 }
 
 export interface CommissionOverrideRequest {

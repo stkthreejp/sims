@@ -22,6 +22,11 @@ public class QuoteUWWriteupConditionConfiguration : IEntityTypeConfiguration<Quo
         builder.Property(c => c.Required).HasColumnName("required");
         builder.Property(c => c.Satisfied).HasColumnName("satisfied");
         builder.Property(c => c.SortOrder).HasColumnName("sort_order");
+        builder.Property(c => c.DueDate).HasColumnName("due_date");
+        builder.Property(c => c.SatisfiedAt).HasColumnName("satisfied_at");
+        builder.Property(c => c.SatisfiedById).HasColumnName("satisfied_by_id");
+        builder.Property(c => c.SatisfiedByName).HasColumnName("satisfied_by_name").HasMaxLength(200);
+        builder.Property(c => c.ClearanceNote).HasColumnName("clearance_note").HasMaxLength(1000);
 
         builder.HasIndex(c => c.WriteupId);
 
