@@ -112,8 +112,8 @@ jobs:
         run: |
           set -euo pipefail
           MYIP=$(curl -s https://api.ipify.org)
-          az postgres flexible-server firewall-rule create -g "$PG_RG" -n "$SCRATCH" \
-            --rule-name drill-runner --start-ip-address "$MYIP" --end-ip-address "$MYIP" -o none
+          az postgres flexible-server firewall-rule create -g "$PG_RG" --server-name "$SCRATCH" \
+            --name drill-runner --start-ip-address "$MYIP" --end-ip-address "$MYIP" -o none
           CS=$(az keyvault secret show --vault-name "$VAULT" -n ConnectionStrings--DefaultConnection --query value -o tsv)
           echo "::add-mask::$CS"
           get() { echo "$CS" | tr ';' '\n' | grep -i "^$1=" | head -1 | cut -d= -f2-; }
