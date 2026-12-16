@@ -463,8 +463,13 @@ public class ClaimsService : IClaimsService
             insuredName = (await _db.Set<Insured>().AsNoTracking()
                 .FirstOrDefaultAsync(i => i.Id == insuredId.Value, ct))?.DisplayName;
         if (policyId.HasValue)
-            policyNumber = (await _db.Set<Policy>().AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == policyId.Value, ct))?.PolicyNumber;
+        {
+            var policy = await _db.Set<Policy>().AsNoTracking()
+                .Include(p => p.Submission).ThenInclude(sub => sub.Insured)
+                .FirstOrDefaultAsync(p => p.Id == policyId.Value, ct);
+            policyNumber = policy?.PolicyNumber;
+            insuredName ??= policy?.Submission?.Insured?.DisplayName;
+        }
 
         if (claims.Count > 0)
             account = claims[0].Account;

@@ -22,17 +22,20 @@ public class SubmissionsController : ControllerBase
     private readonly IUnderwritingClearanceService _clearance;
     private readonly IUnderwritingReferralService _referrals;
     private readonly IIntakeProcessingService _intake;
+    private readonly ILogger<SubmissionsController> _logger;
 
     public SubmissionsController(
         ISubmissionService submissionService,
         IUnderwritingClearanceService clearance,
         IUnderwritingReferralService referrals,
-        IIntakeProcessingService intake)
+        IIntakeProcessingService intake,
+        ILogger<SubmissionsController> logger)
     {
         _submissionService = submissionService;
         _clearance = clearance;
         _referrals = referrals;
         _intake = intake;
+        _logger = logger;
     }
 
     private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -97,6 +100,10 @@ public class SubmissionsController : ControllerBase
     {
         var result = await _submissionService.CreateAsync(dto, CurrentUserId);
         if (result.ToHttpErrorResult(this) is { } err) return err;
+        // Run clearance straight away so duplicate/overlap warnings show without a manual Evaluate.
+        // Clearance is advisory here; a failure must never undo the create.
+        try { await _clearance.EvaluateSubmissionAsync(result.Value!.Id, CurrentUserId); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Clearance evaluation failed for new submission {SubmissionId}", result.Value!.Id); }
         return CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value);
     }
 

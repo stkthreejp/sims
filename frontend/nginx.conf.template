@@ -25,6 +25,9 @@ server {
         proxy_pass ${API_URL};
         proxy_set_header Host $proxy_host;
         proxy_set_header X-Real-IP $remote_addr;
+        # Policy packet preview/issue renders many forms and can exceed nginx's 60s default.
+        proxy_read_timeout 180s;
+        proxy_send_timeout 180s;
     }
 
     gzip on;

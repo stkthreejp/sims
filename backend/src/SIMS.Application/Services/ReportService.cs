@@ -1141,8 +1141,8 @@ public class ReportService : IReportService
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var from = dateFrom ?? new DateOnly(today.Year, 1, 1);
         var to = dateTo ?? today;
-        var fromDt = from.ToDateTime(TimeOnly.MinValue);
-        var toDt = to.ToDateTime(TimeOnly.MaxValue);
+        var fromDt = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var toDt = to.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
 
         var submissions = await Db.Set<Submission>()
             .Include(s => s.Agent)
