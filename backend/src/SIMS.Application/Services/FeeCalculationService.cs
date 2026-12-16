@@ -63,10 +63,27 @@ public class FeeCalculationService : IFeeCalculationService
             .Where(v => !(v.ExcludeWhenNotFiling && !ctx.IsFilingState))
             .ToList();
 
-        // Step 3: Filter premium thresholds
+        // Step 2b: Return premium and reinstatement (WS11). Fees are fully earned, so a return
+        // (negative premium) or a cancellation/reinstatement only moves the government charges
+        // that follow premium (SL tax, stamping). Flat-cancellation fees keep their own rule.
+        var isReturn = ctx.GrossPremium < 0m;
+        var governmentChargesOnly = isReturn
+            || IsTransaction(ctx, "Cancellation")
+            || IsTransaction(ctx, "Reinstatement");
+        if (governmentChargesOnly)
+        {
+            resolved = resolved
+                .Where(v => (IsGovernmentCharge(v.FeeDefinition.FeeCategory) && !v.FullyEarned)
+                    || (v.AppliesToFlatCancellations && ctx.IsFlatCancellation))
+                .ToList();
+        }
+
+        // Step 3: Filter premium thresholds (on the size of the premium, so a return
+        // reverses the same fees its original charge carried)
+        var thresholdPremium = Math.Abs(ctx.GrossPremium);
         resolved = resolved
-            .Where(v => v.PremiumMinThreshold == null || ctx.GrossPremium >= v.PremiumMinThreshold)
-            .Where(v => v.PremiumMaxThreshold == null || ctx.GrossPremium <= v.PremiumMaxThreshold)
+            .Where(v => v.PremiumMinThreshold == null || thresholdPremium >= v.PremiumMinThreshold)
+            .Where(v => v.PremiumMaxThreshold == null || thresholdPremium <= v.PremiumMaxThreshold)
             .ToList();
 
         // Step 4: Load non-taxable state overrides for all resolved fee definitions
@@ -93,9 +110,13 @@ public class FeeCalculationService : IFeeCalculationService
             // Taxes use taxableBase (premium + all previously-calculated taxable fees).
             // All other fees use gross premium. Case-insensitive so a "tax"/"TAX" category
             // can't silently escape the taxable base (WS5-R Batch 1, A1.3).
-            var calcBase = string.Equals(def.FeeCategory, "Tax", StringComparison.OrdinalIgnoreCase)
+            var signedBase = string.Equals(def.FeeCategory, "Tax", StringComparison.OrdinalIgnoreCase)
                 ? taxableBase
                 : ctx.GrossPremium;
+            // Returns compute on the size of the base and flip the sign at the end, so
+            // caps and rounding mirror the original charge (WS11 fee-engine negative guard).
+            var sign = isReturn && !(rule.AppliesToFlatCancellations && ctx.IsFlatCancellation) ? -1m : 1m;
+            var calcBase = sign < 0 ? Math.Abs(signedBase) : signedBase;
 
             // Fail loud on an unknown calc type rather than silently charging $0
             // (WS5-R Batch 1, A1.3). CreateVersion whitelists CalcType, so this is a
@@ -108,8 +129,8 @@ public class FeeCalculationService : IFeeCalculationService
                 _ => throw new InvalidOperationException($"Unsupported fee calc type '{rule.CalcType}' on fee definition '{def.Code}'.")
             };
 
-            // Apply minimum
-            if (rule.MinimumAmount.HasValue && raw < rule.MinimumAmount.Value)
+            // Apply minimum (not on returns/reinstatements: the minimum was charged up front)
+            if (!governmentChargesOnly && rule.MinimumAmount.HasValue && raw < rule.MinimumAmount.Value)
                 raw = rule.MinimumAmount.Value;
 
             // Apply max $
@@ -128,7 +149,7 @@ public class FeeCalculationService : IFeeCalculationService
             if (rule.MultiplyByVehicles) raw *= ctx.VehicleCount;
 
             // Round
-            raw = ApplyRounding(raw, rule.RoundingMode);
+            raw = ApplyRounding(raw, rule.RoundingMode) * sign;
 
             // Is this fee taxable in the policy's state?
             bool effectivelyTaxable = def.IsTaxable && !nonTaxableOverrides.Contains(def.Id);
@@ -183,6 +204,10 @@ public class FeeCalculationService : IFeeCalculationService
 
         return enumName ?? normalized;
     }
+
+    private static bool IsGovernmentCharge(string? feeCategory) =>
+        string.Equals(feeCategory, "Tax", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(feeCategory, "StampingFee", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsTransaction(PolicyContext ctx, string transactionType) =>
         string.Equals(ctx.TransactionType, transactionType, StringComparison.OrdinalIgnoreCase);

@@ -22,58 +22,31 @@ public class LedgerService : ILedgerService
 
         var rows = new List<LedgerTransaction>();
 
+        // Signed posting: a credit note (return premium, WS11) carries negative amounts, which
+        // post to the opposite side as positive values so the entry mirrors the original
+        // invoice (AR credited, carrier AP / commission / fees debited) and stays balanced.
+        void Post(int accountId, decimal debitAmount, string memo)
+        {
+            if (debitAmount == 0) return;
+            rows.Add(new LedgerTransaction
+            {
+                TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
+                AccountId = accountId,
+                Debit = debitAmount > 0 ? debitAmount : 0,
+                Credit = debitAmount < 0 ? -debitAmount : 0,
+                SourceType = "Invoice", SourceId = invoice.Id,
+                Memo = memo, CreatedBy = userId, PostedAt = now
+            });
+        }
+
         // AR is net of agent commission (SMM expects to receive TotalAmount minus what agent keeps)
-        var arAmount = invoice.TotalAmount - invoice.AgentCommissionAmount;
-        rows.Add(new LedgerTransaction
-        {
-            TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
-            AccountId = arAccountId, Debit = arAmount, Credit = 0,
-            SourceType = "Invoice", SourceId = invoice.Id,
-            Memo = $"Invoice {invoice.InvoiceNumber}", CreatedBy = userId, PostedAt = now
-        });
-
-        if (invoice.AgentCommissionAmount > 0)
-        {
-            rows.Add(new LedgerTransaction
-            {
-                TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
-                AccountId = agentCommissionExpenseAccountId, Debit = invoice.AgentCommissionAmount, Credit = 0,
-                SourceType = "Invoice", SourceId = invoice.Id,
-                Memo = $"Agent commission expense — {invoice.InvoiceNumber}", CreatedBy = userId, PostedAt = now
-            });
-        }
-
+        Post(arAccountId, invoice.TotalAmount - invoice.AgentCommissionAmount, $"Invoice {invoice.InvoiceNumber}");
+        Post(agentCommissionExpenseAccountId, invoice.AgentCommissionAmount, $"Agent commission expense — {invoice.InvoiceNumber}");
         // Carrier AP is net of carrier commission (SMM retains commission before remitting)
-        var carrierApAmount = invoice.GrossPremium - invoice.CommissionAmount;
-        rows.Add(new LedgerTransaction
-        {
-            TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
-            AccountId = carrierApAccountId, Debit = 0, Credit = carrierApAmount,
-            SourceType = "Invoice", SourceId = invoice.Id,
-            Memo = $"Gross premium (net of commission) — {invoice.InvoiceNumber}", CreatedBy = userId, PostedAt = now
-        });
-
-        if (invoice.CommissionAmount > 0)
-        {
-            rows.Add(new LedgerTransaction
-            {
-                TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
-                AccountId = commissionAccountId, Debit = 0, Credit = invoice.CommissionAmount,
-                SourceType = "Invoice", SourceId = invoice.Id,
-                Memo = $"Commission revenue — {invoice.InvoiceNumber}", CreatedBy = userId, PostedAt = now
-            });
-        }
-
+        Post(carrierApAccountId, -(invoice.GrossPremium - invoice.CommissionAmount), $"Gross premium (net of commission) — {invoice.InvoiceNumber}");
+        Post(commissionAccountId, -invoice.CommissionAmount, $"Commission revenue — {invoice.InvoiceNumber}");
         foreach (var line in invoice.Lines)
-        {
-            rows.Add(new LedgerTransaction
-            {
-                TransactionId = txnId, EffectiveDate = invoice.EffectiveDate,
-                AccountId = line.LedgerAccountId, Debit = 0, Credit = line.Amount,
-                SourceType = "Invoice", SourceId = invoice.Id,
-                Memo = $"{line.FeeDisplayName} — {invoice.InvoiceNumber}", CreatedBy = userId, PostedAt = now
-            });
-        }
+            Post(line.LedgerAccountId, -line.Amount, $"{line.FeeDisplayName} — {invoice.InvoiceNumber}");
 
         AssertBalanced(rows);
         db.Set<LedgerTransaction>().AddRange(rows);
@@ -172,7 +145,7 @@ public class LedgerService : ILedgerService
             rows.Add(new LedgerTransaction
             {
                 TransactionId = txnId, EffectiveDate = effectiveDate,
-                AccountId = line.Payable.GlAccountId, Debit = line.Amount, Credit = 0,
+                AccountId = line.Payable.GlAccountId, Debit = Math.Max(line.Amount, 0), Credit = Math.Max(-line.Amount, 0),
                 SourceType = "Disbursement", SourceId = disbursement.Id,
                 Memo = $"{disbursement.DisbursementNumber} — {line.Payable.Invoice.InvoiceNumber}",
                 CreatedBy = userId, PostedAt = now
@@ -180,7 +153,7 @@ public class LedgerService : ILedgerService
             rows.Add(new LedgerTransaction
             {
                 TransactionId = txnId, EffectiveDate = effectiveDate,
-                AccountId = trustAccountId, Debit = 0, Credit = line.Amount,
+                AccountId = trustAccountId, Debit = Math.Max(-line.Amount, 0), Credit = Math.Max(line.Amount, 0),
                 SourceType = "Disbursement", SourceId = disbursement.Id,
                 Memo = $"{disbursement.DisbursementNumber} — {disbursement.PayeeName}",
                 CreatedBy = userId, PostedAt = now

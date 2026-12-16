@@ -761,10 +761,10 @@ public class PolicyService : IPolicyService
         }
         txn.PremiumAfter ??= txn.NewTotalPremium;
 
+        // Return-premium endorsements (WS11) issue like any other: the invoice below posts as a
+        // credit note with the commission charged back and SL tax/stamping reversed.
         if (txn.PremiumChange < 0)
-            return Result<PolicyTransactionDto>.Failure(
-                "RETURN_PREMIUM_ENDORSEMENT_ACCOUNTING_REQUIRED",
-                "Return-premium endorsements cannot be issued until return-premium accounting is configured.");
+            txn.PremiumCalculationMethod ??= ReturnPremiumMethods.ProRata;
 
         var quote = txn.Policy.BoundQuote;
         var submission = txn.Policy.Submission;
@@ -1065,11 +1065,40 @@ public class PolicyService : IPolicyService
             r.LastVerifiedAt
         }).ToList();
 
+        if (dto.PremiumChange > 0)
+            return Result<PolicyDto>.Failure("INVALID_RETURN_PREMIUM", "A cancellation cannot charge additional premium.");
+        string calculationMethod;
+        string calculationJson;
+        decimal premiumChange;
+        bool isFlatCancellation;
+        if (dto.PremiumChange != 0)
+        {
+            calculationMethod = "Manual";
+            premiumChange = dto.PremiumChange;
+            isFlatCancellation = false;
+            calculationJson = JsonSerializer.Serialize(new { Method = "Manual", ReturnPremium = premiumChange });
+        }
+        else
+        {
+            var calculation = await CalculateReturnPremiumAsync(policy, dto.CancelledDate, dto.ReturnPremiumMethod);
+            if (!calculation.IsSuccess)
+                return Result<PolicyDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
+            calculationMethod = calculation.Value!.Method;
+            premiumChange = calculation.Value.ReturnPremium;
+            isFlatCancellation = calculation.Value.Method == ReturnPremiumMethods.Flat;
+            calculationJson = JsonSerializer.Serialize(calculation.Value);
+        }
+
+        await using var dbTransaction = Db.Database.IsRelational() && Db.Database.CurrentTransaction == null
+            ? await Db.Database.BeginTransactionAsync()
+            : null;
+
         var premiumBefore = policy.TotalPremium;
         var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
         policy.Status = PolicyStatus.Cancelled;
         policy.CancelledDate = dto.CancelledDate;
-        policy.TotalPremium += dto.PremiumChange;
+        policy.TotalPremium += premiumChange;
+        policy.PremiumAmount += premiumChange;
         policy.UpdatedAt = DateTime.UtcNow;
 
         var cancellationTransaction = new PolicyTransaction
@@ -1090,8 +1119,10 @@ public class PolicyService : IPolicyService
             CancellationMethod = string.IsNullOrWhiteSpace(dto.Method) ? "Written Notice" : dto.Method.Trim(),
             CancellationComplianceChecklistJson = JsonSerializer.Serialize(dto.ComplianceChecklist),
             CancellationLegalRequirementSnapshotJson = JsonSerializer.Serialize(legalSnapshot),
+            PremiumCalculationMethod = calculationMethod,
+            PremiumCalculationJson = calculationJson,
             PremiumBefore = premiumBefore,
-            PremiumChange = dto.PremiumChange,
+            PremiumChange = premiumChange,
             NewTotalPremium = policy.TotalPremium,
             PremiumAfter = policy.TotalPremium,
             ProcessedById = access.UserId,
@@ -1106,8 +1137,13 @@ public class PolicyService : IPolicyService
             access.UserId));
 
         await Db.SaveChangesAsync();
-        await _policyVersions.CreateVersionAsync(policy, cancellationTransaction, priorVersion, access.UserId);
+        var cancellationVersion = await _policyVersions.CreateVersionAsync(policy, cancellationTransaction, priorVersion, access.UserId);
         await _transactionLifecycle.RecordCreatedAsync(cancellationTransaction, access.UserId, "Cancellation transaction issued.");
+        var booking = await BookPremiumChangeInvoiceAsync(policy, cancellationTransaction, cancellationVersion.Id, "Cancellation", isFlatCancellation, access.UserId);
+        if (!booking.IsSuccess)
+            return Result<PolicyDto>.Failure(booking.ErrorCode!, booking.ErrorMessage!);
+        if (dbTransaction != null)
+            await dbTransaction.CommitAsync();
         return Result<PolicyDto>.Success(MapToDto(policy));
     }
 
@@ -1218,7 +1254,12 @@ public class PolicyService : IPolicyService
         return Result<PolicyTransactionDto>.Success(MapToTransactionDto(transaction));
     }
 
-    public async Task<Result<PolicyDto>> CompleteCancellationAsync(Guid policyId, Guid transactionId, CompleteCancellationDto dto, UserAccessScope access)
+    public async Task<Result<PolicyDto>> CompleteCancellationAsync(
+        Guid policyId,
+        Guid transactionId,
+        CompleteCancellationDto dto,
+        UserAccessScope access,
+        IReadOnlyCollection<string>? currentUserPermissions = null)
     {
         var db = Db;
         var policy = await db.Set<Policy>()
@@ -1250,14 +1291,54 @@ public class PolicyService : IPolicyService
         if (dto.CompletedDate < transaction.CancellationDetail.CancellationEffectiveDate)
             return Result<PolicyDto>.Failure("CANCELLATION_NOT_EFFECTIVE", "Cancellation cannot be completed before the effective cancellation date.");
 
+        var cancellationDate = transaction.CancellationDetail.CancellationEffectiveDate;
+        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, dto.ReturnPremiumMethod);
+        if (!calculation.IsSuccess)
+            return Result<PolicyDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
+        var calc = calculation.Value!;
+        var returnPremium = calc.ReturnPremium;
+        string? overrideNote = null;
+        if (dto.ReturnPremiumOverride.HasValue && dto.ReturnPremiumOverride.Value != calc.ReturnPremium)
+        {
+            if (string.IsNullOrWhiteSpace(dto.OverrideReason))
+                return Result<PolicyDto>.Failure("OVERRIDE_REASON_REQUIRED", "Give a reason when overriding the calculated return premium.");
+            if (dto.ReturnPremiumOverride.Value > 0 || -dto.ReturnPremiumOverride.Value > calc.WrittenPremium)
+                return Result<PolicyDto>.Failure("INVALID_RETURN_PREMIUM", "The return premium must be zero or negative and no more than the written premium.");
+            returnPremium = Math.Round(dto.ReturnPremiumOverride.Value, 2);
+            overrideNote = $"Return premium override: {dto.OverrideReason.Trim()} (calculated {calc.ReturnPremium:C0})";
+
+            // Only an overridden return needs underwriting authority; calculated pro-rata,
+            // short-rate and flat returns do not (business rule, 2026-12-16).
+            var authorityGate = await EnsureReturnPremiumOverrideAuthorityAsync(
+                policy, transaction, calc, returnPremium, dto.OverrideReason.Trim(), access.UserId, currentUserPermissions ?? Array.Empty<string>());
+            if (!authorityGate.IsSuccess)
+                return Result<PolicyDto>.Failure(authorityGate.ErrorCode!, authorityGate.ErrorMessage!);
+        }
+
         await using var dbTransaction = await db.Database.BeginTransactionAsync();
 
         var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
+        var premiumBefore = policy.TotalPremium;
         policy.Status = PolicyStatus.Cancelled;
-        policy.CancelledDate = transaction.CancellationDetail.CancellationEffectiveDate;
+        policy.CancelledDate = cancellationDate;
+        policy.TotalPremium += returnPremium;
+        policy.PremiumAmount += returnPremium;
         policy.UpdatedAt = DateTime.UtcNow;
+        transaction.PremiumBefore = premiumBefore;
+        transaction.PremiumChange = returnPremium;
+        transaction.NewTotalPremium = policy.TotalPremium;
+        transaction.PremiumAfter = policy.TotalPremium;
+        transaction.PremiumCalculationMethod = calc.Method;
+        transaction.PremiumCalculationJson = JsonSerializer.Serialize(new
+        {
+            Calculation = calc,
+            BookedReturnPremium = returnPremium,
+            OverrideReason = overrideNote == null ? null : dto.OverrideReason!.Trim(),
+        });
         transaction.EffectiveDate = transaction.CancellationDetail.CancellationEffectiveDate;
         transaction.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? transaction.Notes : dto.Notes.Trim();
+        if (overrideNote != null)
+            transaction.Notes = string.IsNullOrWhiteSpace(transaction.Notes) ? overrideNote : $"{transaction.Notes}\n{overrideNote}";
         transaction.ProcessedById = access.UserId;
         transaction.ProcessedAt = DateTime.UtcNow;
 
@@ -1269,10 +1350,81 @@ public class PolicyService : IPolicyService
         if (!transition.IsSuccess)
             return Result<PolicyDto>.Failure(transition.ErrorCode ?? "CANCELLATION_COMPLETION_FAILED", transition.ErrorMessage ?? "Cancellation could not be completed.");
 
-        await _policyVersions.CreateVersionAsync(policy, transaction, priorVersion, access.UserId);
+        var cancellationVersion = await _policyVersions.CreateVersionAsync(policy, transaction, priorVersion, access.UserId);
+        var booking = await BookPremiumChangeInvoiceAsync(
+            policy, transaction, cancellationVersion.Id, "Cancellation", calc.Method == ReturnPremiumMethods.Flat, access.UserId);
+        if (!booking.IsSuccess)
+            return Result<PolicyDto>.Failure(booking.ErrorCode!, booking.ErrorMessage!);
         await dbTransaction.CommitAsync();
 
         return Result<PolicyDto>.Success(MapToDto(policy));
+    }
+
+    public async Task<Result<ReturnPremiumPreviewDto>> GetReturnPremiumPreviewAsync(
+        Guid policyId, Guid transactionId, string? method, UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Include(p => p.Transactions).ThenInclude(t => t.CancellationDetail)
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<ReturnPremiumPreviewDto>.Failure("NOT_FOUND", "Policy not found.");
+        var transaction = policy.Transactions.FirstOrDefault(t => t.Id == transactionId && !t.IsDeleted);
+        if (transaction == null || transaction.TransactionType != TransactionType.Cancellation)
+            return Result<ReturnPremiumPreviewDto>.Failure("NOT_FOUND", "Cancellation transaction not found.");
+
+        var cancellationDate = transaction.CancellationDetail?.CancellationEffectiveDate ?? transaction.EffectiveDate;
+        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, method);
+        if (!calculation.IsSuccess)
+            return Result<ReturnPremiumPreviewDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
+        var c = calculation.Value!;
+        return Result<ReturnPremiumPreviewDto>.Success(new ReturnPremiumPreviewDto
+        {
+            PolicyId = policy.Id,
+            TransactionId = transaction.Id,
+            Method = c.Method,
+            TermEffectiveDate = c.TermEffectiveDate,
+            TermExpirationDate = c.TermExpirationDate,
+            CancellationDate = c.CancellationDate,
+            TermDays = c.TermDays,
+            UnexpiredDays = c.UnexpiredDays,
+            WrittenPremium = c.WrittenPremium,
+            ProRataUnearnedPremium = c.ProRataUnearnedPremium,
+            ShortRatePenalty = c.ShortRatePenalty,
+            MinimumEarnedPremiumPercent = c.MinimumEarnedPremiumPercent,
+            MinimumEarnedPremium = c.MinimumEarnedPremium,
+            EarnedPremium = c.EarnedPremium,
+            ReturnPremium = c.ReturnPremium,
+        });
+    }
+
+    public async Task<Result<ReinstatementPreviewDto>> GetReinstatementPreviewAsync(Guid policyId, DateOnly reinstatedDate, UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Include(p => p.Transactions)
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<ReinstatementPreviewDto>.Failure("NOT_FOUND", "Policy not found.");
+        if (policy.Status != PolicyStatus.Cancelled || !policy.CancelledDate.HasValue)
+            return Result<ReinstatementPreviewDto>.Failure("INVALID_STATUS", "Only cancelled policies can be reinstated.");
+        if (reinstatedDate != policy.CancelledDate.Value)
+            return Result<ReinstatementPreviewDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
+                $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
+
+        var cancellation = FindBookedCancellation(policy);
+        var charge = ReturnPremiumCalculator.CalculateReinstatement(
+            policy.CancelledDate.Value, reinstatedDate, policy.ExpirationDate, cancellation?.PremiumChange ?? 0m);
+        return Result<ReinstatementPreviewDto>.Success(new ReinstatementPreviewDto
+        {
+            PolicyId = policy.Id,
+            CancellationTransactionId = cancellation?.Id,
+            CancellationDate = charge.CancellationDate,
+            ReinstatementDate = charge.ReinstatementDate,
+            LapseDays = charge.LapseDays,
+            CancellationReturnPremium = charge.CancellationReturnPremium,
+            ReinstatementPremium = charge.ReinstatementPremium,
+        });
     }
 
     /// <summary>
@@ -1354,8 +1506,11 @@ public class PolicyService : IPolicyService
             return Result<PolicyDto>.Failure("REASON_REQUIRED", "Reinstatement reason is required.");
         if (dto.ReinstatedDate < policy.EffectiveDate || dto.ReinstatedDate > policy.ExpirationDate)
             return Result<PolicyDto>.Failure("INVALID_DATE", "Reinstatement date must be within the policy term.");
-        if (policy.CancelledDate.HasValue && dto.ReinstatedDate < policy.CancelledDate.Value)
-            return Result<PolicyDto>.Failure("INVALID_DATE", "Reinstatement date cannot be before the cancellation date.");
+        // A reinstatement restores cover back to the cancellation date with no gap; restarting
+        // cover later is a rewrite onto a new term (business rule, 2026-12-16).
+        if (policy.CancelledDate.HasValue && dto.ReinstatedDate != policy.CancelledDate.Value)
+            return Result<PolicyDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
+                $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
         if (policy.Transactions.Any(t => t.TransactionType == TransactionType.Reinstatement
             && t.Status is not (PolicyTransactionStatus.Declined or PolicyTransactionStatus.Withdrawn or PolicyTransactionStatus.Voided)
             && !t.IsDeleted))
@@ -1368,8 +1523,17 @@ public class PolicyService : IPolicyService
 
         var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
         var premiumBefore = policy.TotalPremium;
+        // Accounting mirror of the cancellation's return premium (WS11).
+        var bookedCancellation = FindBookedCancellation(policy);
+        var reinstatementCharge = ReturnPremiumCalculator.CalculateReinstatement(
+            policy.CancelledDate ?? dto.ReinstatedDate,
+            dto.ReinstatedDate,
+            policy.ExpirationDate,
+            bookedCancellation?.PremiumChange ?? 0m);
         policy.Status = PolicyStatus.Active;
         policy.CancelledDate = null;
+        policy.TotalPremium += reinstatementCharge.ReinstatementPremium;
+        policy.PremiumAmount += reinstatementCharge.ReinstatementPremium;
         policy.UpdatedAt = DateTime.UtcNow;
 
         var transaction = new PolicyTransaction
@@ -1386,8 +1550,14 @@ public class PolicyService : IPolicyService
             IssuedById = access.UserId,
             IssuedAt = DateTime.UtcNow,
             ReasonText = dto.Reason.Trim(),
+            PremiumCalculationMethod = "Reinstatement",
+            PremiumCalculationJson = JsonSerializer.Serialize(new
+            {
+                CancellationTransactionId = bookedCancellation?.Id,
+                Calculation = reinstatementCharge,
+            }),
             PremiumBefore = premiumBefore,
-            PremiumChange = 0m,
+            PremiumChange = reinstatementCharge.ReinstatementPremium,
             NewTotalPremium = policy.TotalPremium,
             PremiumAfter = policy.TotalPremium,
             ProcessedById = access.UserId,
@@ -1406,8 +1576,11 @@ public class PolicyService : IPolicyService
         db.Set<PolicyTransaction>().Add(transaction);
         db.Set<PolicyReinstatementDetail>().Add(detail);
         await db.SaveChangesAsync();
-        await _policyVersions.CreateVersionAsync(policy, transaction, priorVersion, access.UserId);
+        var reinstatementVersion = await _policyVersions.CreateVersionAsync(policy, transaction, priorVersion, access.UserId);
         await _transactionLifecycle.RecordCreatedAsync(transaction, access.UserId, "Reinstatement transaction issued.");
+        var booking = await BookPremiumChangeInvoiceAsync(policy, transaction, reinstatementVersion.Id, "Reinstatement", false, access.UserId);
+        if (!booking.IsSuccess)
+            return Result<PolicyDto>.Failure(booking.ErrorCode!, booking.ErrorMessage!);
         await dbTransaction.CommitAsync();
 
         return Result<PolicyDto>.Success(MapToDto(policy));
@@ -1913,6 +2086,111 @@ public class PolicyService : IPolicyService
             .ThenBy(r => r.SortOrder);
     }
 
+    /// <summary>
+    /// Written premium for the term as posted to the ledger: one layer per non-voided invoice,
+    /// starting on its transaction's effective date (new business / renewal / rewrite start on
+    /// the policy effective date). Falls back to the policy premium for policies with no invoices.
+    /// </summary>
+    private async Task<List<PremiumLayer>> LoadPremiumLayersAsync(Policy policy)
+    {
+        var rows = await (
+            from invoice in Db.Set<Invoice>()
+            join txn in Db.Set<PolicyTransaction>() on invoice.PolicyTransactionId equals txn.Id
+            where txn.PolicyId == policy.Id && !txn.IsDeleted && invoice.Status != "Voided"
+            select new { txn.TransactionType, txn.EffectiveDate, invoice.GrossPremium }
+        ).ToListAsync();
+
+        if (rows.Count == 0)
+            return [new PremiumLayer(policy.EffectiveDate, policy.PremiumAmount)];
+
+        return rows
+            .Select(r => new PremiumLayer(
+                r.TransactionType is TransactionType.NewBusiness or TransactionType.Renewal or TransactionType.Rewrite
+                    ? policy.EffectiveDate
+                    : r.EffectiveDate,
+                r.GrossPremium))
+            .ToList();
+    }
+
+    private async Task<Result<ReturnPremiumCalculation>> CalculateReturnPremiumAsync(
+        Policy policy, DateOnly cancellationDate, string? method)
+    {
+        var canonical = ReturnPremiumMethods.Normalize(method);
+        if (canonical == null)
+            return Result<ReturnPremiumCalculation>.Failure("INVALID_RETURN_PREMIUM_METHOD", "Return premium method must be ProRata, ShortRate or Flat.");
+
+        // Minimum earned premium comes from the program / carrier / line-of-business setup,
+        // not from staff at cancellation time.
+        var minimumEarnedPremiumPercent = await Db.Set<ProgramCarrierLineOfBusiness>()
+            .Where(l => l.ProgramCarrier.ProgramConfigurationId == policy.ProgramId
+                && l.ProgramCarrier.CarrierId == policy.CarrierId
+                && l.LineOfBusiness == policy.LineOfBusiness)
+            .Select(l => l.MinimumEarnedPremiumPercent)
+            .FirstOrDefaultAsync();
+
+        var layers = await LoadPremiumLayersAsync(policy);
+        return Result<ReturnPremiumCalculation>.Success(ReturnPremiumCalculator.Calculate(
+            policy.EffectiveDate, policy.ExpirationDate, cancellationDate, layers, canonical, minimumEarnedPremiumPercent));
+    }
+
+    /// <summary>The cancellation whose return premium a reinstatement mirrors: the latest booked one.</summary>
+    private static PolicyTransaction? FindBookedCancellation(Policy policy) =>
+        policy.Transactions
+            .Where(t => t.TransactionType == TransactionType.Cancellation
+                && !t.IsDeleted
+                && t.Status is PolicyTransactionStatus.Completed or PolicyTransactionStatus.Issued)
+            .OrderByDescending(t => policy.CancelledDate.HasValue && t.EffectiveDate == policy.CancelledDate.Value)
+            .ThenByDescending(t => t.ProcessedAt)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Posts the invoice (or credit note, when negative) for a cancellation or reinstatement so
+    /// the ledger, payables and the bordereaux all carry the premium change (WS11).
+    /// </summary>
+    private async Task<Result> BookPremiumChangeInvoiceAsync(
+        Policy policy, PolicyTransaction transaction, Guid policyVersionId, string transactionType, bool isFlatCancellation, Guid userId)
+    {
+        if (transaction.PremiumChange == 0m)
+            return Result.Success();
+
+        var quote = policy.BoundQuote ?? await Db.Set<Quote>().FirstOrDefaultAsync(q => q.Id == policy.BoundQuoteId);
+        var counts = await Db.Set<Submission>()
+            .Where(s => s.Id == policy.SubmissionId)
+            .Select(s => new
+            {
+                State = s.Insured != null ? s.Insured.State : null,
+                Locations = s.Locations.Count(l => !l.IsDeleted),
+                Vehicles = s.Vehicles.Count(v => !v.IsDeleted),
+            })
+            .FirstOrDefaultAsync();
+        if (quote == null || counts == null)
+            return Result.Failure("INVOICE_CONTEXT_MISSING", $"{transactionType} invoice context is missing.");
+
+        var request = new CreateInvoiceRequest(
+            EffectiveDate: transaction.EffectiveDate,
+            GrossPremium: transaction.PremiumChange,
+            StateCode: counts.State ?? "",
+            IsEndorsement: false,
+            IsFilingState: quote.IsFilingState,
+            CarrierId: policy.CarrierId,
+            CompanyId: quote.CompanyId,
+            ProducerId: quote.ProducerId,
+            LineOfBusiness: quote.LineOfBusiness.ToString(),
+            City: null,
+            LicenseType: null,
+            LocationCount: Math.Max(1, counts.Locations),
+            VehicleCount: Math.Max(1, counts.Vehicles),
+            PolicyTransactionId: transaction.Id,
+            PolicyVersionId: policyVersionId,
+            ProgramConfigurationId: quote.ProgramId,
+            TransactionType: transactionType,
+            IsFlatCancellation: isFlatCancellation);
+        var invoice = await _invoicing.BindAsync(request, userId);
+        return invoice.IsSuccess
+            ? Result.Success()
+            : Result.Failure(invoice.ErrorCode ?? "INVOICE_FAILED", invoice.ErrorMessage ?? $"{transactionType} invoice could not be created.");
+    }
+
     private async Task<string> GenerateTransactionNumberAsync()
     {
         var year = DateTime.UtcNow.Year;
@@ -2196,6 +2474,8 @@ public class PolicyService : IPolicyService
         },
         CancellationComplianceChecklist = DeserializeChecklist(t.CancellationComplianceChecklistJson),
         CancellationLegalRequirementSnapshotJson = t.CancellationLegalRequirementSnapshotJson,
+        PremiumCalculationMethod = t.PremiumCalculationMethod,
+        PremiumCalculationJson = t.PremiumCalculationJson,
         PremiumBefore = t.PremiumBefore,
         PremiumChange = t.PremiumChange,
         NewTotalPremium = t.NewTotalPremium,
@@ -2359,6 +2639,48 @@ public class PolicyService : IPolicyService
                     transaction.PremiumChange,
                     transaction.NewTotalPremium,
                     Threshold = LargeEndorsementPremiumChangeThreshold
+                }),
+                null),
+            currentUserPermissions,
+            currentUserId);
+
+        return authority.Allowed
+            ? Result.Success()
+            : Result.Failure("AUTHORITY_APPROVAL_REQUIRED", authority.Message);
+    }
+
+    private async Task<Result> EnsureReturnPremiumOverrideAuthorityAsync(
+        Policy policy,
+        PolicyTransaction transaction,
+        ReturnPremiumCalculation calculation,
+        decimal bookedReturnPremium,
+        string reason,
+        Guid currentUserId,
+        IReadOnlyCollection<string> currentUserPermissions)
+    {
+        var authorityApproval = (IAuthorityApprovalService?)_sp.GetService(typeof(IAuthorityApprovalService));
+        if (authorityApproval == null)
+            return Result.Success();
+
+        var authority = await authorityApproval.EvaluateAsync(
+            new AuthorityApprovalEvaluationRequest(
+                AuthorityApprovalTargetType.Policy,
+                policy.Id,
+                "policy.cancellation.return-premium-override",
+                "Return premium override",
+                AppPermissions.UnderwritingAuthorityApprove,
+                "ReturnPremiumOverride",
+                "Overriding the calculated return premium requires underwriting authority approval.",
+                JsonSerializer.Serialize(new
+                {
+                    PolicyId = policy.Id,
+                    policy.PolicyNumber,
+                    TransactionId = transaction.Id,
+                    transaction.TransactionNumber,
+                    calculation.Method,
+                    CalculatedReturnPremium = calculation.ReturnPremium,
+                    OverrideReturnPremium = bookedReturnPremium,
+                    Reason = reason,
                 }),
                 null),
             currentUserPermissions,

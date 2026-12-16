@@ -32,7 +32,9 @@ public interface IPolicyService
 
     Task<Result<PolicyDto>> CancelAsync(Guid policyId, CancelPolicyDto dto, UserAccessScope access);
     Task<Result<PolicyTransactionDto>> IssueCancellationNoticeAsync(Guid policyId, IssueCancellationNoticeDto dto, UserAccessScope access);
-    Task<Result<PolicyDto>> CompleteCancellationAsync(Guid policyId, Guid transactionId, CompleteCancellationDto dto, UserAccessScope access);
+    Task<Result<ReturnPremiumPreviewDto>> GetReturnPremiumPreviewAsync(Guid policyId, Guid transactionId, string? method, UserAccessScope access);
+    Task<Result<ReinstatementPreviewDto>> GetReinstatementPreviewAsync(Guid policyId, DateOnly reinstatedDate, UserAccessScope access);
+    Task<Result<PolicyDto>> CompleteCancellationAsync(Guid policyId, Guid transactionId, CompleteCancellationDto dto, UserAccessScope access, IReadOnlyCollection<string>? currentUserPermissions = null);
     Task<Result<PolicyDto>> RescindCancellationNoticeAsync(Guid policyId, Guid transactionId, RescindCancellationNoticeDto dto, UserAccessScope access);
     Task<Result<PolicyDto>> ReinstateAsync(
         Guid policyId,

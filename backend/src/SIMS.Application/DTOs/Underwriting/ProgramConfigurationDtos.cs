@@ -39,7 +39,8 @@ public record ProgramCarrierLineOfBusinessDto(
     string? LondonClassOfBusiness,
     string? LondonRiskCode,
     string? LondonInsuranceType,
-    IReadOnlyList<ProgramCarrierLobStateDto> States);
+    IReadOnlyList<ProgramCarrierLobStateDto> States,
+    decimal? MinimumEarnedPremiumPercent = null);
 
 public record ProgramCarrierLobStateDto(
     Guid Id,
@@ -81,7 +82,8 @@ public record UpsertProgramCarrierLineOfBusinessRequest(
     string? LondonSectionNumber = null,
     string? LondonClassOfBusiness = null,
     string? LondonRiskCode = null,
-    string? LondonInsuranceType = null);
+    string? LondonInsuranceType = null,
+    decimal? MinimumEarnedPremiumPercent = null);
 
 public record UpsertProgramCarrierLobStateRequest(
     string StateCode,

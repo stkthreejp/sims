@@ -131,6 +131,15 @@ public class DisbursementService : IDisbursementService
                     $"Payable {line.PayableId} is already {payable.Status}");
 
             var available = payable.Amount - payable.PaidAmount;
+            if (available < 0)
+            {
+                // Credit payable (return premium, WS11): it nets a remittance down, so the line
+                // must be negative and cannot take more than the open credit.
+                if (line.Amount >= 0 || line.Amount < available - 0.005m)
+                    return Result<DisbursementDetailDto>.Failure("OVER_PAYMENT",
+                        $"Credit payable {line.PayableId} can only be applied as a negative amount up to {available:F2}");
+                continue;
+            }
             if (line.Amount > available + 0.005m)
                 return Result<DisbursementDetailDto>.Failure("OVER_PAYMENT",
                     $"Disbursement amount {line.Amount:F2} exceeds open balance {available:F2} on payable {line.PayableId}");
@@ -220,7 +229,7 @@ public class DisbursementService : IDisbursementService
         {
             var payable = line.Payable;
             payable.PaidAmount += line.Amount;
-            payable.Status = payable.PaidAmount >= payable.Amount - 0.005m
+            payable.Status = Math.Abs(payable.PaidAmount) >= Math.Abs(payable.Amount) - 0.005m
                 ? "Paid"
                 : "PartiallyPaid";
         }

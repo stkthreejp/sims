@@ -34,6 +34,7 @@ export interface ProgramCarrierLineOfBusiness {
   notes: string | null
   billingMode: string | null
   paymentTermsDays: number | null
+  minimumEarnedPremiumPercent?: number | null
   londonUmr: string | null
   londonSectionNumber: string | null
   londonClassOfBusiness: string | null
@@ -74,6 +75,7 @@ export interface ProgramCarrierLineOfBusinessUpsert {
   expirationDate?: string | null
   billingMode?: string | null
   paymentTermsDays?: number | null
+  minimumEarnedPremiumPercent?: number | null
   londonUmr?: string | null
   londonSectionNumber?: string | null
   londonClassOfBusiness?: string | null

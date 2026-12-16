@@ -11,6 +11,8 @@ public class ProgramCarrierLineOfBusiness : BaseEntity
     public DateOnly? ExpirationDate { get; set; }
     public string? BillingMode { get; set; }
     public int? PaymentTermsDays { get; set; }
+    /// <summary>Minimum earned premium on cancellation, as a percent of written premium (e.g. 25). Null = none.</summary>
+    public decimal? MinimumEarnedPremiumPercent { get; set; }
     public string? LondonUmr { get; set; }
     public string? LondonSectionNumber { get; set; }
     public string? LondonClassOfBusiness { get; set; }

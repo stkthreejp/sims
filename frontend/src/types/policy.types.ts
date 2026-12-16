@@ -148,6 +148,8 @@ export interface PolicyTransaction {
   rewriteDetail: PolicyRewriteDetail | null
   cancellationComplianceChecklist: CancellationComplianceChecklistItem[]
   cancellationLegalRequirementSnapshotJson: string | null
+  premiumCalculationMethod?: string | null
+  premiumCalculationJson?: string | null
   premiumBefore: number | null
   premiumChange: number
   newTotalPremium: number
@@ -454,9 +456,48 @@ export interface IssueCancellationNotice {
   notes?: string
 }
 
+export type ReturnPremiumMethod = 'ProRata' | 'ShortRate' | 'Flat'
+
+export const RETURN_PREMIUM_METHOD_LABELS: Record<ReturnPremiumMethod, string> = {
+  ProRata: 'Pro-rata',
+  ShortRate: "Short-rate (Lloyd's days table)",
+  Flat: 'Flat (return all premium)',
+}
+
 export interface CompleteCancellation {
   completedDate: string
   notes?: string
+  returnPremiumMethod?: ReturnPremiumMethod
+  returnPremiumOverride?: number
+  overrideReason?: string
+}
+
+export interface ReturnPremiumPreview {
+  policyId: string
+  transactionId: string | null
+  method: ReturnPremiumMethod
+  termEffectiveDate: string
+  termExpirationDate: string
+  cancellationDate: string
+  termDays: number
+  unexpiredDays: number
+  writtenPremium: number
+  proRataUnearnedPremium: number
+  shortRatePenalty: number
+  minimumEarnedPremiumPercent: number | null
+  minimumEarnedPremium: number
+  earnedPremium: number
+  returnPremium: number
+}
+
+export interface ReinstatementPreview {
+  policyId: string
+  cancellationTransactionId: string | null
+  cancellationDate: string
+  reinstatementDate: string
+  lapseDays: number
+  cancellationReturnPremium: number
+  reinstatementPremium: number
 }
 
 export interface CompleteNonRenewal {

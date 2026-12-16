@@ -106,6 +106,8 @@ public class PolicyTransactionDto
     public PolicyRewriteDetailDto? RewriteDetail { get; set; }
     public IReadOnlyList<CancellationComplianceChecklistItemDto> CancellationComplianceChecklist { get; set; } = [];
     public string? CancellationLegalRequirementSnapshotJson { get; set; }
+    public string? PremiumCalculationMethod { get; set; }
+    public string? PremiumCalculationJson { get; set; }
     public decimal? PremiumBefore { get; set; }
     public decimal PremiumChange { get; set; }
     public decimal NewTotalPremium { get; set; }
@@ -395,7 +397,9 @@ public class CancelPolicyDto
     public DateOnly CancelledDate { get; set; }
     public string Reason { get; set; } = string.Empty;
     public string Method { get; set; } = "Written Notice";
+    /// <summary>Manual signed return premium. When zero, the return is calculated with ReturnPremiumMethod.</summary>
     public decimal PremiumChange { get; set; }
+    public string? ReturnPremiumMethod { get; set; }
     public IReadOnlyList<CancellationComplianceChecklistItemDto> ComplianceChecklist { get; set; } = [];
     public Guid[] LegalRequirementSectionIds { get; set; } = [];
     public string? Notes { get; set; }
@@ -417,6 +421,43 @@ public class CompleteCancellationDto
 {
     public DateOnly CompletedDate { get; set; }
     public string? Notes { get; set; }
+    /// <summary>ProRata (default), ShortRate or Flat.</summary>
+    public string? ReturnPremiumMethod { get; set; }
+    /// <summary>Signed return premium to book instead of the calculated one (zero or negative).</summary>
+    public decimal? ReturnPremiumOverride { get; set; }
+    public string? OverrideReason { get; set; }
+}
+
+public class ReturnPremiumPreviewDto
+{
+    public Guid PolicyId { get; set; }
+    public Guid? TransactionId { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public DateOnly TermEffectiveDate { get; set; }
+    public DateOnly TermExpirationDate { get; set; }
+    public DateOnly CancellationDate { get; set; }
+    public int TermDays { get; set; }
+    public int UnexpiredDays { get; set; }
+    public decimal WrittenPremium { get; set; }
+    public decimal ProRataUnearnedPremium { get; set; }
+    public decimal ShortRatePenalty { get; set; }
+    public decimal? MinimumEarnedPremiumPercent { get; set; }
+    public decimal MinimumEarnedPremium { get; set; }
+    public decimal EarnedPremium { get; set; }
+    /// <summary>Signed: zero or negative.</summary>
+    public decimal ReturnPremium { get; set; }
+}
+
+public class ReinstatementPreviewDto
+{
+    public Guid PolicyId { get; set; }
+    public Guid? CancellationTransactionId { get; set; }
+    public DateOnly CancellationDate { get; set; }
+    public DateOnly ReinstatementDate { get; set; }
+    public int LapseDays { get; set; }
+    public decimal CancellationReturnPremium { get; set; }
+    /// <summary>Signed: zero or positive.</summary>
+    public decimal ReinstatementPremium { get; set; }
 }
 
 public class RescindCancellationNoticeDto

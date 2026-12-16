@@ -48,6 +48,7 @@ const emptyLob = (): ProgramCarrierLineOfBusinessUpsert => ({
   expirationDate: null,
   billingMode: '',
   paymentTermsDays: null,
+  minimumEarnedPremiumPercent: null,
   londonUmr: '',
   londonSectionNumber: '',
   londonClassOfBusiness: '',
@@ -311,6 +312,7 @@ export function ProgramConfigurationAdminPage() {
       expirationDate: lob.expirationDate,
       billingMode: lob.billingMode ?? '',
       paymentTermsDays: lob.paymentTermsDays,
+      minimumEarnedPremiumPercent: lob.minimumEarnedPremiumPercent ?? null,
       londonUmr: lob.londonUmr ?? '',
       londonSectionNumber: lob.londonSectionNumber ?? '',
       londonClassOfBusiness: lob.londonClassOfBusiness ?? '',
@@ -495,8 +497,8 @@ export function ProgramConfigurationAdminPage() {
                         <div>
                           <div className="text-sm font-medium text-slate-800">{lob.lineOfBusinessLabel}</div>
                           <div className="text-xs text-slate-500">{dateRange(lob.effectiveDate, lob.expirationDate)}</div>
-                          {(lob.billingMode || lob.paymentTermsDays != null) && (
-                            <div className="mt-1 text-xs text-slate-500">{[lob.billingMode, lob.paymentTermsDays != null ? `Net ${lob.paymentTermsDays}` : null].filter(Boolean).join(' / ')}</div>
+                          {(lob.billingMode || lob.paymentTermsDays != null || lob.minimumEarnedPremiumPercent != null) && (
+                            <div className="mt-1 text-xs text-slate-500">{[lob.billingMode, lob.paymentTermsDays != null ? `Net ${lob.paymentTermsDays}` : null, lob.minimumEarnedPremiumPercent != null ? `${lob.minimumEarnedPremiumPercent}% min earned` : null].filter(Boolean).join(' / ')}</div>
                           )}
                           {(lob.londonUmr || lob.londonRiskCode) && (
                             <div className="mt-1 text-xs text-slate-500">{[lob.londonUmr, lob.londonRiskCode].filter(Boolean).join(' / ')}</div>
@@ -607,6 +609,9 @@ export function ProgramConfigurationAdminPage() {
             <div className="grid grid-cols-2 gap-3">
               <TextInput label="Billing mode" value={lobForm.billingMode ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, billingMode: value }))} />
               <TextInput label="Payment terms" type="number" value={lobForm.paymentTermsDays?.toString() ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, paymentTermsDays: value ? Number(value) : null }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <TextInput label="Minimum earned premium % (on cancellation)" type="number" value={lobForm.minimumEarnedPremiumPercent?.toString() ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, minimumEarnedPremiumPercent: value ? Number(value) : null }))} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextInput label="London UMR" value={lobForm.londonUmr ?? ''} onChange={(value) => setLobForm((f) => ({ ...f, londonUmr: value }))} />
@@ -793,6 +798,7 @@ function cleanLob(lob: ProgramCarrierLineOfBusinessUpsert): ProgramCarrierLineOf
     expirationDate: lob.expirationDate || null,
     billingMode: lob.billingMode?.trim() ? lob.billingMode : null,
     paymentTermsDays: lob.paymentTermsDays ?? null,
+    minimumEarnedPremiumPercent: lob.minimumEarnedPremiumPercent ?? null,
     londonUmr: lob.londonUmr?.trim() ? lob.londonUmr : null,
     londonSectionNumber: lob.londonSectionNumber?.trim() ? lob.londonSectionNumber : null,
     londonClassOfBusiness: lob.londonClassOfBusiness?.trim() ? lob.londonClassOfBusiness : null,

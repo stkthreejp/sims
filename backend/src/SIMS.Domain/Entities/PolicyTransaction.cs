@@ -45,6 +45,10 @@ public class PolicyTransaction : BaseEntity
     public string? CancellationLegalRequirementSnapshotJson { get; set; }
 
     // Financials
+    /// <summary>How the premium change was worked out: ProRata, ShortRate or Flat (cancellations), Reinstatement (mirror charge).</summary>
+    public string? PremiumCalculationMethod { get; set; }
+    /// <summary>JSON snapshot of the return premium / reinstatement calculation (WS11 audit trail).</summary>
+    public string? PremiumCalculationJson { get; set; }
     public decimal? PremiumBefore { get; set; }
     public decimal PremiumChange { get; set; }
     public decimal NewTotalPremium { get; set; }

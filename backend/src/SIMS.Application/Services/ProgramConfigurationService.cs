@@ -160,6 +160,8 @@ public class ProgramConfigurationService : IProgramConfigurationService
         var paymentValidation = ValidatePaymentTerms(request.PaymentTermsDays);
         if (paymentValidation is not null)
             return Result<ProgramCarrierLineOfBusinessDto>.Failure(paymentValidation.Value.Code, paymentValidation.Value.Message);
+        if (request.MinimumEarnedPremiumPercent is < 0m or > 100m)
+            return Result<ProgramCarrierLineOfBusinessDto>.Failure("INVALID_MINIMUM_EARNED", "Minimum earned premium must be between 0% and 100%.");
 
         var programCarrier = await _db.Set<ProgramCarrier>()
             .SingleOrDefaultAsync(c => c.Id == programCarrierId && c.ProgramConfigurationId == programId, ct);
@@ -184,6 +186,7 @@ public class ProgramConfigurationService : IProgramConfigurationService
             ExpirationDate = request.ExpirationDate,
             BillingMode = TrimToNull(request.BillingMode),
             PaymentTermsDays = request.PaymentTermsDays,
+            MinimumEarnedPremiumPercent = request.MinimumEarnedPremiumPercent,
             LondonUmr = TrimToNull(request.LondonUmr),
             LondonSectionNumber = TrimToNull(request.LondonSectionNumber),
             LondonClassOfBusiness = TrimToNull(request.LondonClassOfBusiness),
@@ -206,6 +209,8 @@ public class ProgramConfigurationService : IProgramConfigurationService
         var paymentValidation = ValidatePaymentTerms(request.PaymentTermsDays);
         if (paymentValidation is not null)
             return Result<ProgramCarrierLineOfBusinessDto>.Failure(paymentValidation.Value.Code, paymentValidation.Value.Message);
+        if (request.MinimumEarnedPremiumPercent is < 0m or > 100m)
+            return Result<ProgramCarrierLineOfBusinessDto>.Failure("INVALID_MINIMUM_EARNED", "Minimum earned premium must be between 0% and 100%.");
 
         var lob = await _db.Set<ProgramCarrierLineOfBusiness>()
             .Include(l => l.ProgramCarrier)
@@ -232,6 +237,7 @@ public class ProgramConfigurationService : IProgramConfigurationService
         lob.ExpirationDate = request.ExpirationDate;
         lob.BillingMode = TrimToNull(request.BillingMode);
         lob.PaymentTermsDays = request.PaymentTermsDays;
+        lob.MinimumEarnedPremiumPercent = request.MinimumEarnedPremiumPercent;
         lob.LondonUmr = TrimToNull(request.LondonUmr);
         lob.LondonSectionNumber = TrimToNull(request.LondonSectionNumber);
         lob.LondonClassOfBusiness = TrimToNull(request.LondonClassOfBusiness);
@@ -625,7 +631,8 @@ public class ProgramConfigurationService : IProgramConfigurationService
             lob.States
                 .OrderBy(s => s.StateCode)
                 .Select(Map)
-                .ToList());
+                .ToList(),
+            lob.MinimumEarnedPremiumPercent);
 
     private static ProgramCarrierLobStateDto Map(ProgramCarrierLobState state) =>
         new(

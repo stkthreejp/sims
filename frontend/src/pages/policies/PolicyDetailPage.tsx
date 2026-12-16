@@ -14,8 +14,8 @@ import { documentTemplatesApi } from '@/api/documentTemplates.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { LOB_LABELS } from '@/types/quote.types'
 import type { QuoteChecklistItem } from '@/types/quote.types'
-import { POLICY_STATUS_LABELS, POLICY_TRANSACTION_STATUS_LABELS, POLICY_TRANSACTION_STATUS_PILL } from '@/types/policy.types'
-import type { CancellationComplianceChecklistItem, CancellationReason, EndorsementPreview, StartEndorsementDraft, IssueCancellationNotice, LegalComplianceGuidance, LegalComplianceRequirement, LegalRequirementSnapshot, MarkNonRenewal, NonRenewPolicy, Policy, PolicyIssuancePacket, PolicyTransaction, ReinstatePolicy, StartRewritePolicy } from '@/types/policy.types'
+import { POLICY_STATUS_LABELS, POLICY_TRANSACTION_STATUS_LABELS, POLICY_TRANSACTION_STATUS_PILL, RETURN_PREMIUM_METHOD_LABELS } from '@/types/policy.types'
+import type { CancellationComplianceChecklistItem, CancellationReason, CompleteCancellation, EndorsementPreview, ReturnPremiumMethod, StartEndorsementDraft, IssueCancellationNotice, LegalComplianceGuidance, LegalComplianceRequirement, LegalRequirementSnapshot, MarkNonRenewal, NonRenewPolicy, Policy, PolicyIssuancePacket, PolicyTransaction, ReinstatePolicy, StartRewritePolicy } from '@/types/policy.types'
 import { DOCUMENT_TYPE_LABELS } from '@/types/attachment.types'
 import type { Attachment, DocumentType } from '@/types/attachment.types'
 import { formatCurrency, parseDateOnly, todayLocal } from '@/lib/utils'
@@ -1107,14 +1107,18 @@ function TransactionRows({
     },
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Endorsement could not be issued'),
   })
+  const [showCompleteCancellation, setShowCompleteCancellation] = useState(false)
   const completeCancellation = useMutation({
-    mutationFn: () => policiesApi.completeCancellation(t.policyId, t.id, {
+    mutationFn: (data: Omit<CompleteCancellation, 'completedDate'>) => policiesApi.completeCancellation(t.policyId, t.id, {
       completedDate: todayLocal(),
+      ...data,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['policies'] })
       qc.invalidateQueries({ queryKey: ['policies', t.policyId, 'transactions', t.id, 'artifacts'] })
-      toast.success('Cancellation completed')
+      qc.invalidateQueries({ queryKey: ['billing'] })
+      toast.success('Cancellation completed and return premium booked')
+      setShowCompleteCancellation(false)
     },
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Cancellation could not be completed'),
   })
@@ -1145,6 +1149,15 @@ function TransactionRows({
 
   return (
     <>
+      {showCompleteCancellation && createPortal(
+        <CompleteCancellationModal
+          transaction={t}
+          saving={completeCancellation.isPending}
+          onClose={() => setShowCompleteCancellation(false)}
+          onSave={(data) => completeCancellation.mutate(data)}
+        />,
+        document.body,
+      )}
       {showCompare && createPortal(
         <EndorsementCompareModal
           policyId={t.policyId}
@@ -1231,7 +1244,7 @@ function TransactionRows({
                   } else if (canCompleteNonRenewal) {
                     completeNonRenewal.mutate()
                   } else {
-                    completeCancellation.mutate()
+                    setShowCompleteCancellation(true)
                   }
                 }}
               >
@@ -2208,7 +2221,6 @@ function EndorsementCompareModal({
   const issueBlockedReason = !preview ? 'Loading' :
     postBindBlockedReason ? postBindBlockedReason :
     preview.rerateRequired ? 'Re-rate the draft quote first' :
-    finalPremium < 0 ? 'Return-premium endorsements are not available yet' :
     override && !overrideReason.trim() ? 'Give a reason for the premium override' : null
 
   return (
@@ -2375,9 +2387,15 @@ function ReinstatePolicyModal({
   onClose: () => void
   onSave: (data: ReinstatePolicy) => void
 }) {
-  const [reinstatedDate, setReinstatedDate] = useState(toDateInput(new Date().toISOString()))
+  const [reinstatedDate, setReinstatedDate] = useState(policy.cancelledDate ? toDateInput(policy.cancelledDate) : toDateInput(new Date().toISOString()))
   const [reason, setReason] = useState('')
   const [notes, setNotes] = useState('')
+  const { data: charge, error: chargeError } = useQuery({
+    queryKey: ['policies', policy.id, 'reinstatement-preview', reinstatedDate],
+    queryFn: () => policiesApi.getReinstatementPreview(policy.id, reinstatedDate),
+    enabled: !!reinstatedDate,
+    retry: false,
+  })
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -2391,9 +2409,12 @@ function ReinstatePolicyModal({
   return (
     <ActionModal title="Reinstate Policy" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Reinstatement Date">
-          <input type="date" required value={reinstatedDate} onChange={(e) => setReinstatedDate(e.target.value)} className={inputClass} />
+        <Field label="Reinstatement Date (the cancellation date)">
+          <input type="date" required readOnly={!!policy.cancelledDate} value={reinstatedDate} onChange={(e) => setReinstatedDate(e.target.value)} className={inputClass} />
         </Field>
+        <p className="text-xs" style={{ color: 'var(--ink-3)' }}>
+          A reinstatement restores cover back to the cancellation date with no gap. To restart cover from a later date, use Rewrite for a new term instead.
+        </p>
         <Field label="Reason">
           <textarea rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} className={textareaClass} />
         </Field>
@@ -2406,9 +2427,113 @@ function ReinstatePolicyModal({
             <div><span className="font-medium">Policy:</span> {policy.policyNumber}</div>
             <div><span className="font-medium">Current status:</span> {POLICY_STATUS_LABELS[policy.status]}</div>
             <div><span className="font-medium">Reinstatement date:</span> {formatDate(reinstatedDate)}</div>
+            {charge && (
+              <>
+                <div><span className="font-medium">Cancelled:</span> {formatDate(charge.cancellationDate)} (returned {formatCurrency(Math.abs(charge.cancellationReturnPremium))})</div>
+                <div>
+                  <span className="font-medium">Premium re-charged:</span> {formatCurrency(charge.reinstatementPremium)} (mirrors the return in full)
+                </div>
+              </>
+            )}
+            {chargeError && (
+              <div style={{ color: 'var(--bad-fg)' }}>{(chargeError as any)?.response?.data?.errorMessage ?? 'Re-charge could not be calculated'}</div>
+            )}
           </div>
         </div>
-        <ModalActions saving={saving} disabled={!reason.trim()} onClose={onClose} submitLabel="Reinstate" />
+        <ModalActions saving={saving} disabled={!reason.trim() || !!chargeError} onClose={onClose} submitLabel="Reinstate" />
+      </form>
+    </ActionModal>
+  )
+}
+
+function CompleteCancellationModal({
+  transaction,
+  saving,
+  onClose,
+  onSave,
+}: {
+  transaction: PolicyTransaction
+  saving: boolean
+  onClose: () => void
+  onSave: (data: Omit<CompleteCancellation, 'completedDate'>) => void
+}) {
+  const [method, setMethod] = useState<ReturnPremiumMethod>('ProRata')
+  const [override, setOverride] = useState(false)
+  const [overrideAmount, setOverrideAmount] = useState('')
+  const [overrideReason, setOverrideReason] = useState('')
+  const [notes, setNotes] = useState('')
+  const { data: preview, isLoading, error } = useQuery({
+    queryKey: ['policies', transaction.policyId, 'cancellations', transaction.id, 'return-premium', method],
+    queryFn: () => policiesApi.getReturnPremiumPreview(transaction.policyId, transaction.id, { method }),
+    retry: false,
+  })
+  // Staff enter the return as a positive amount; the API books it as a negative premium change.
+  const overrideValue = override && overrideAmount.trim() !== '' ? -Math.abs(Number(overrideAmount)) : undefined
+  const bookedReturn = overrideValue ?? preview?.returnPremium ?? 0
+  const blockedReason = !preview ? 'Loading' :
+    override && overrideAmount.trim() === '' ? 'Enter the return premium amount' :
+    override && !overrideReason.trim() ? 'Give a reason for the override' :
+    override && Math.abs(Number(overrideAmount)) > preview.writtenPremium ? 'The return cannot exceed the written premium' : null
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (blockedReason) return
+    onSave({
+      returnPremiumMethod: method,
+      returnPremiumOverride: overrideValue,
+      overrideReason: override ? overrideReason.trim() : undefined,
+      notes: notes.trim() || undefined,
+    })
+  }
+
+  return (
+    <ActionModal title={`Complete cancellation ${transaction.transactionNumber}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4 text-[13px]">
+        <Field label="Return premium method">
+          <select value={method} onChange={(e) => setMethod(e.target.value as ReturnPremiumMethod)} className={selectClass}>
+            {(Object.keys(RETURN_PREMIUM_METHOD_LABELS) as ReturnPremiumMethod[]).map((m) => (
+              <option key={m} value={m}>{RETURN_PREMIUM_METHOD_LABELS[m]}</option>
+            ))}
+          </select>
+        </Field>
+        {isLoading && <LoadingSpinner />}
+        {error && <p style={{ color: 'var(--bad-fg)' }}>{(error as any)?.response?.data?.errorMessage ?? 'Return premium could not be calculated'}</p>}
+        {preview && (
+          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
+            <div className="font-semibold" style={{ color: 'var(--ink)' }}>Return premium</div>
+            <div className="mt-2 grid gap-1 text-xs" style={{ color: 'var(--ink-2)' }}>
+              <div><span className="font-medium">Cancellation date:</span> {formatDate(preview.cancellationDate)} ({preview.unexpiredDays} of {preview.termDays} days unexpired)</div>
+              <div><span className="font-medium">Written premium (posted invoices):</span> {formatCurrency(preview.writtenPremium)}</div>
+              <div><span className="font-medium">Pro-rata unearned:</span> {formatCurrency(preview.proRataUnearnedPremium)}</div>
+              {preview.shortRatePenalty > 0 && <div><span className="font-medium">Short-rate penalty:</span> {formatCurrency(preview.shortRatePenalty)}</div>}
+              {preview.minimumEarnedPremium > 0 && <div><span className="font-medium">Minimum earned ({preview.minimumEarnedPremiumPercent}% per program setup):</span> {formatCurrency(preview.minimumEarnedPremium)}</div>}
+              <div><span className="font-medium">Earned premium:</span> {formatCurrency(preview.earnedPremium)}</div>
+              <div className="text-[13px]" style={{ color: 'var(--ink)' }}>
+                <span className="font-semibold">Return to book:</span> {formatCurrency(Math.abs(bookedReturn))}
+                {overrideValue !== undefined && ' (override)'}
+              </div>
+              <div>SL tax and stamping are returned with the premium; policy fees are fully earned. The credit note and the carrier/commission reversal post when you complete.</div>
+            </div>
+          </div>
+        )}
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+          Override the calculated return premium
+        </label>
+        {override && (
+          <>
+            <Field label="Return premium amount">
+              <input type="number" min={0} step="1" value={overrideAmount} onChange={(e) => setOverrideAmount(e.target.value)} className={inputClass} />
+            </Field>
+            <Field label="Override reason">
+              <textarea rows={2} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} className={textareaClass} />
+            </Field>
+          </>
+        )}
+        <Field label="Notes">
+          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={textareaClass} />
+        </Field>
+        <ModalActions saving={saving} disabled={!!blockedReason} onClose={onClose} submitLabel="Complete cancellation" danger />
       </form>
     </ActionModal>
   )

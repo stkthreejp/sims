@@ -202,12 +202,36 @@ public class PoliciesController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpGet("{id:guid}/cancellations/{txnId:guid}/return-premium")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> GetReturnPremiumPreview(Guid id, Guid txnId, [FromQuery] string? method)
+    {
+        var result = await _policies.GetReturnPremiumPreviewAsync(id, txnId, method, CurrentAccess);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
+    [HttpGet("{id:guid}/reinstatement-preview")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> GetReinstatementPreview(Guid id, [FromQuery] DateOnly reinstatedDate)
+    {
+        var result = await _policies.GetReinstatementPreviewAsync(id, reinstatedDate, CurrentAccess);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
     [HttpPost("{id:guid}/cancellations/{txnId:guid}/complete")]
     [Authorize(Policy = AppPermissions.PoliciesCancel)]
     public async Task<IActionResult> CompleteCancellation(Guid id, Guid txnId, [FromBody] CompleteCancellationDto dto)
     {
-        var result = await _policies.CompleteCancellationAsync(id, txnId, dto, CurrentAccess);
-        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+        var result = await _policies.CompleteCancellationAsync(id, txnId, dto, CurrentAccess, User.PermissionNames());
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "AUTHORITY_APPROVAL_REQUIRED"
+                ? StatusCode(StatusCodes.Status403Forbidden, new { result.ErrorCode, result.ErrorMessage })
+                : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
     [HttpPost("{id:guid}/cancellations/{txnId:guid}/rescind")]

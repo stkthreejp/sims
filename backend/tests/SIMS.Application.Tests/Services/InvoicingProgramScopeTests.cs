@@ -91,6 +91,116 @@ public class InvoicingProgramScopeTests
         Assert.Equal(4200, entityPayable.GlAccountId);
     }
 
+    [Fact]
+    public async Task BindAsync_ReturnPremiumPostsBalancedCreditNoteReversingOnlyGovernmentCharges()
+    {
+        await using var connection = await OpenSqliteAsync();
+        await using var db = await CreateSqliteDbAsync(connection);
+        SeedLedgerAccounts(db);
+        var (policyFee, slTax, stamping) = await SeedReturnFeesAsync(db);
+        var service = new InvoicingService(
+            new TestServiceProvider(db),
+            new FeeCalculationService(new TestServiceProvider(db)),
+            new LedgerService(new TestServiceProvider(db)));
+
+        var request = BuildInvoiceRequest(null) with
+        {
+            GrossPremium = -500m,
+            TransactionType = "Cancellation",
+        };
+        var result = await service.BindAsync(request, Guid.NewGuid());
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var invoice = result.Value!;
+        Assert.StartsWith("CR-", invoice.InvoiceNumber);
+        Assert.Equal(-500m, invoice.GrossPremium);
+        Assert.DoesNotContain(invoice.Lines, l => l.FeeCode == policyFee.Code);
+        Assert.Equal(-20m, Assert.Single(invoice.Lines, l => l.FeeCode == slTax.Code).Amount);
+        Assert.Equal(-0.75m, Assert.Single(invoice.Lines, l => l.FeeCode == stamping.Code).Amount);
+        Assert.Equal(-520.75m, invoice.TotalAmount);
+
+        var ledger = await db.Set<LedgerTransaction>().ToListAsync();
+        Assert.Equal(ledger.Sum(r => r.Debit), ledger.Sum(r => r.Credit));
+        Assert.All(ledger, r => Assert.True(r.Debit >= 0 && r.Credit >= 0));
+        Assert.Equal(520.75m, ledger.Single(r => r.AccountId == 1200).Credit);
+        Assert.Equal(500m, ledger.Single(r => r.AccountId == 2100).Debit);
+
+        var carrierPayable = await db.Set<Payable>().SingleAsync(p => p.GlAccountId == 2100);
+        Assert.Equal(-500m, carrierPayable.Amount);
+    }
+
+    [Fact]
+    public async Task BindAsync_ReinstatementRechargesGovernmentChargesButNotFullyEarnedFees()
+    {
+        await using var connection = await OpenSqliteAsync();
+        await using var db = await CreateSqliteDbAsync(connection);
+        SeedLedgerAccounts(db);
+        var (policyFee, slTax, stamping) = await SeedReturnFeesAsync(db);
+        var service = new InvoicingService(
+            new TestServiceProvider(db),
+            new FeeCalculationService(new TestServiceProvider(db)),
+            new LedgerService(new TestServiceProvider(db)));
+
+        var result = await service.BindAsync(
+            BuildInvoiceRequest(null) with { GrossPremium = 500m, TransactionType = "Reinstatement" },
+            Guid.NewGuid());
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.StartsWith("INV-", result.Value!.InvoiceNumber);
+        Assert.DoesNotContain(result.Value.Lines, l => l.FeeCode == policyFee.Code);
+        Assert.Equal(20m, Assert.Single(result.Value.Lines, l => l.FeeCode == slTax.Code).Amount);
+        Assert.Equal(0.75m, Assert.Single(result.Value.Lines, l => l.FeeCode == stamping.Code).Amount);
+    }
+
+    [Fact]
+    public async Task FeeCalculation_ReturnSkipsMinimumsAndMirrorsCaps()
+    {
+        await using var connection = await OpenSqliteAsync();
+        await using var db = await CreateSqliteDbAsync(connection);
+        SeedLedgerAccounts(db);
+        var tax = new FeeDefinition { Code = "SLT", DisplayName = "SL Tax", FeeCategory = "Tax", IsTaxable = false, CalculationOrder = 200, LedgerAccountId = 4200 };
+        db.Add(tax);
+        await db.SaveChangesAsync();
+        var rule = BuildFlatFeeRule(tax.Id, null, 0m);
+        rule.CalcType = "Percent";
+        rule.FlatAmount = null;
+        rule.PercentRate = 0.04m;
+        rule.MinimumAmount = 100m;
+        rule.MaxAmount = 30m;
+        db.Add(rule);
+        await db.SaveChangesAsync();
+        var fees = new FeeCalculationService(new TestServiceProvider(db));
+        var ctx = new PolicyContext(new DateOnly(2026, 6, 1), -1000m, "TX", false, true, null, null, null, "InlandMarine", null, "Non-Admitted",
+            TransactionType: "Cancellation");
+
+        var result = await fees.CalculateAsync(ctx);
+
+        // 4% of 1000 = 40, capped at 30, no $100 minimum on a return.
+        Assert.Equal(-30m, Assert.Single(result.Lines).Amount);
+    }
+
+    private static async Task<(FeeDefinition PolicyFee, FeeDefinition SlTax, FeeDefinition Stamping)> SeedReturnFeesAsync(ApplicationDbContext db)
+    {
+        var policyFee = new FeeDefinition { Code = "POLFEE", DisplayName = "Policy Fee", FeeCategory = "PolicyFee", IsTaxable = true, CalculationOrder = 100, LedgerAccountId = 4200 };
+        var slTax = new FeeDefinition { Code = "SLT", DisplayName = "SL Tax", FeeCategory = "Tax", IsTaxable = false, CalculationOrder = 200, LedgerAccountId = 4200 };
+        var stamping = new FeeDefinition { Code = "STAMP", DisplayName = "Stamping Fee", FeeCategory = "StampingFee", IsTaxable = false, CalculationOrder = 300, LedgerAccountId = 4200 };
+        db.AddRange(policyFee, slTax, stamping);
+        await db.SaveChangesAsync();
+
+        var taxRule = BuildFlatFeeRule(slTax.Id, null, 0m);
+        taxRule.CalcType = "Percent";
+        taxRule.FlatAmount = null;
+        taxRule.PercentRate = 0.04m;
+        taxRule.PayableRouting = "Company";
+        var stampRule = BuildFlatFeeRule(stamping.Id, null, 0m);
+        stampRule.CalcType = "Percent";
+        stampRule.FlatAmount = null;
+        stampRule.PercentRate = 0.0015m;
+        db.AddRange(BuildFlatFeeRule(policyFee.Id, null, 150m), taxRule, stampRule);
+        await db.SaveChangesAsync();
+        return (policyFee, slTax, stamping);
+    }
+
     private static CreateInvoiceRequest BuildInvoiceRequest(Guid? programId) =>
         new(
             EffectiveDate: new DateOnly(2026, 1, 1),
