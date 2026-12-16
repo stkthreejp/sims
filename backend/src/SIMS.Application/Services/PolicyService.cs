@@ -1275,6 +1275,58 @@ public class PolicyService : IPolicyService
         return Result<PolicyDto>.Success(MapToDto(policy));
     }
 
+    /// <summary>
+    /// Withdraws a cancellation that has been noticed but not completed (e.g. the overdue premium was paid).
+    /// The transaction is voided with the reason recorded in its status history; the policy is unchanged.
+    /// </summary>
+    public async Task<Result<PolicyDto>> RescindCancellationNoticeAsync(
+        Guid policyId,
+        Guid transactionId,
+        RescindCancellationNoticeDto dto,
+        UserAccessScope access)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Reason))
+            return Result<PolicyDto>.Failure("REASON_REQUIRED", "A reason is required to rescind a cancellation notice.");
+
+        var policy = await Db.Set<Policy>()
+            .Include(p => p.Submission).ThenInclude(s => s.Insured)
+            .Include(p => p.Carrier)
+            .Include(p => p.BoundQuote)
+            .Include(p => p.Transactions).ThenInclude(t => t.ProcessedBy)
+            .Include(p => p.Versions)
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<PolicyDto>.Failure("NOT_FOUND", "Policy not found.");
+        if (policy.Status != PolicyStatus.Active)
+            return Result<PolicyDto>.Failure("INVALID_STATUS", "Only a cancellation notice on an active policy can be rescinded.");
+
+        var transaction = policy.Transactions.FirstOrDefault(t => t.Id == transactionId && !t.IsDeleted);
+        if (transaction == null)
+            return Result<PolicyDto>.Failure("TRANSACTION_NOT_FOUND", "Cancellation transaction not found.");
+        if (transaction.TransactionType != TransactionType.Cancellation)
+            return Result<PolicyDto>.Failure("INVALID_TRANSACTION_TYPE", "Only cancellation notices can be rescinded here.");
+        if (transaction.Status is not (PolicyTransactionStatus.NoticePending or PolicyTransactionStatus.NoticeSent or PolicyTransactionStatus.PendingEffectiveDate))
+            return Result<PolicyDto>.Failure("INVALID_TRANSACTION_STATUS", "Only a cancellation that has not been completed can be rescinded.");
+
+        var reason = dto.Reason.Trim();
+        transaction.Notes = string.IsNullOrWhiteSpace(transaction.Notes)
+            ? $"Notice rescinded: {reason}"
+            : $"{transaction.Notes}\nNotice rescinded: {reason}";
+        transaction.ProcessedById = access.UserId;
+        transaction.ProcessedAt = DateTime.UtcNow;
+
+        var transition = await _transactionLifecycle.TransitionAsync(
+            transaction,
+            PolicyTransactionStatus.Voided,
+            access.UserId,
+            $"Cancellation notice rescinded: {reason}");
+        if (!transition.IsSuccess)
+            return Result<PolicyDto>.Failure(transition.ErrorCode ?? "RESCIND_FAILED", transition.ErrorMessage ?? "Cancellation notice could not be rescinded.");
+
+        return Result<PolicyDto>.Success(MapToDto(policy));
+    }
+
     public async Task<Result<PolicyDto>> ReinstateAsync(
         Guid policyId,
         ReinstatePolicyDto dto,

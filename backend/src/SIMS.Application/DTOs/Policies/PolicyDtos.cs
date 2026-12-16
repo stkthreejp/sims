@@ -419,6 +419,11 @@ public class CompleteCancellationDto
     public string? Notes { get; set; }
 }
 
+public class RescindCancellationNoticeDto
+{
+    public string Reason { get; set; } = string.Empty;
+}
+
 public class CompleteNonRenewalDto
 {
     public DateOnly CompletedDate { get; set; }

@@ -210,6 +210,14 @@ public class PoliciesController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpPost("{id:guid}/cancellations/{txnId:guid}/rescind")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> RescindCancellationNotice(Guid id, Guid txnId, [FromBody] RescindCancellationNoticeDto dto)
+    {
+        var result = await _policies.RescindCancellationNoticeAsync(id, txnId, dto, CurrentAccess);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
     [HttpPost("{id:guid}/reinstate")]
     [Authorize(Policy = AppPermissions.PoliciesCancel)]
     public async Task<IActionResult> Reinstate(Guid id, [FromBody] ReinstatePolicyDto dto)

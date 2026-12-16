@@ -1778,6 +1778,44 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task RescindCancellationNotice_VoidsNoticeAndKeepsPolicyActive()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+        var notice = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string>
+            {
+                ["AMOUNT_DUE"] = "500.00",
+            },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 10,
+            MailingDays = 0,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(notice.IsSuccess);
+
+        var noReason = await policyService.RescindCancellationNoticeAsync(
+            fixture.Policy.Id, notice.Value!.Id, new RescindCancellationNoticeDto { Reason = " " }, UserAccessScope.All(fixture.UserId));
+        Assert.False(noReason.IsSuccess);
+        Assert.Equal("REASON_REQUIRED", noReason.ErrorCode);
+
+        var result = await policyService.RescindCancellationNoticeAsync(
+            fixture.Policy.Id, notice.Value!.Id, new RescindCancellationNoticeDto { Reason = "Premium paid" }, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var transaction = await db.Set<PolicyTransaction>().SingleAsync(t => t.Id == notice.Value!.Id);
+        Assert.Equal(PolicyTransactionStatus.Voided, transaction.Status);
+        Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
+
+        var complete = await policyService.CompleteCancellationAsync(
+            fixture.Policy.Id, notice.Value!.Id, new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, UserAccessScope.All(fixture.UserId));
+        Assert.False(complete.IsSuccess);
+    }
+
+    [Fact]
     public async Task CompleteCancellation_OnEffectiveDateCancelsPolicyAndCreatesVersion()
     {
         await using var db = CreateDb();
