@@ -1,0 +1,162 @@
+name: Ops - Backup check and restore drill
+
+# check:          read-only. Reports Postgres backup retention / earliest restore point,
+#                 blob soft-delete + versioning on the document store, ACR image history.
+# restore-drill:  point-in-time restores the staging Postgres server to a NEW scratch
+#                 server, opens it to this runner only, verifies it, then deletes it.
+#                 The live staging server is never written to.
+#
+# This repository is public, so job logs are public: output is limited to settings,
+# pass/fail and timings. No row counts, names or connection details are printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, restore-drill]
+        default: check
+      minutes_ago:
+        description: Restore point, minutes before now (restore-drill only)
+        default: '30'
+      zone:
+        description: Availability zone for the scratch server (blank = Azure picks; use when a zone lacks capacity)
+        default: ''
+      keep_scratch_server:
+        description: Keep the scratch server afterwards (you delete it by hand)
+        type: boolean
+        default: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      PG_SERVER: sims
+      DOC_STORAGE: smmimsdocuments
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Backup posture (read-only)
+        run: |
+          set -uo pipefail
+          PG_RG=$(az postgres flexible-server list --query "[?name=='$PG_SERVER'].resourceGroup | [0]" -o tsv)
+          if [ -z "$PG_RG" ]; then
+            echo "::error::Postgres server '$PG_SERVER' not visible to the deploy service principal"
+            exit 1
+          fi
+          echo "PG_RG=$PG_RG" >> $GITHUB_ENV
+          PG=$(az postgres flexible-server show -g "$PG_RG" -n "$PG_SERVER" -o json)
+          ST_RG=$(az storage account list --query "[?name=='$DOC_STORAGE'].resourceGroup | [0]" -o tsv)
+          {
+            echo "## Postgres \`$PG_SERVER\`"
+            echo "- State: $(echo "$PG" | jq -r .state)"
+            echo "- SKU: $(echo "$PG" | jq -r '.sku.name')"
+            echo "- Backup retention days: $(echo "$PG" | jq -r .backup.backupRetentionDays)"
+            echo "- Geo-redundant backup: $(echo "$PG" | jq -r .backup.geoRedundantBackup)"
+            echo "- Earliest restore point: $(echo "$PG" | jq -r .backup.earliestRestoreDate)"
+            echo "- High availability: $(echo "$PG" | jq -r .highAvailability.mode)"
+            echo "## Document storage \`$DOC_STORAGE\`"
+            if [ -n "$ST_RG" ]; then
+              BP=$(az storage account blob-service-properties show -g "$ST_RG" -n "$DOC_STORAGE" -o json)
+              echo "- Blob soft delete: $(echo "$BP" | jq -r '.deleteRetentionPolicy.enabled') ($(echo "$BP" | jq -r '.deleteRetentionPolicy.days') days)"
+              echo "- Container soft delete: $(echo "$BP" | jq -r '.containerDeleteRetentionPolicy.enabled') ($(echo "$BP" | jq -r '.containerDeleteRetentionPolicy.days') days)"
+              echo "- Versioning: $(echo "$BP" | jq -r '.isVersioningEnabled')"
+              echo "- Point-in-time restore: $(echo "$BP" | jq -r '.restorePolicy.enabled')"
+            else
+              echo "- Not visible to the deploy service principal"
+            fi
+            echo "## Rollback images (ACR)"
+            for repo in sims-api sims-frontend; do
+              n=$(az acr repository show-tags --name ${{ secrets.ACR_NAME }} --repository $repo -o tsv | grep -cE '^[0-9a-f]{40}$')
+              echo "- $repo: $n SHA-tagged images kept"
+            done
+          } | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: Restore to scratch server
+        if: ${{ inputs.mode == 'restore-drill' }}
+        env:
+          MINUTES: ${{ inputs.minutes_ago }}
+          ZONE: ${{ inputs.zone }}
+        run: |
+          set -uo pipefail
+          SRC=$(az postgres flexible-server show -g "$PG_RG" -n "$PG_SERVER" -o json)
+          LOC=$(echo "$SRC" | jq -r .location); SKU=$(echo "$SRC" | jq -r .sku.name)
+          echo "- Source zone: $(echo "$SRC" | jq -r .availabilityZone), location $LOC" | tee -a $GITHUB_STEP_SUMMARY
+          az postgres flexible-server list-skus -l "$LOC" -o json \
+            | jq -r --arg s "$SKU" '[.[].supportedServerEditions[]?.supportedServerSkus[]? | select(.name==$s)][0] | "- \(.name) zones in region: \(.supportedZones // [] | join(","))"' \
+            | tee -a $GITHUB_STEP_SUMMARY || true
+          HAS_ZONE=0
+          az postgres flexible-server restore --help | grep -q -- '--zone' && HAS_ZONE=1
+          # Burstable capacity in a zone comes and goes (SkuNotAvailable). Try the asked
+          # zone, or Azure's default placement then each zone in turn.
+          if [ -n "$ZONE" ]; then TRIES=("$ZONE"); else TRIES=("" 1 2 3); fi
+          [ $HAS_ZONE = 1 ] || TRIES=("")
+          AT=$(date -u -d "-${MINUTES} minutes" +%Y-%m-%dT%H:%M:%SZ)
+          OK=0
+          for z in "${TRIES[@]}"; do
+            SCRATCH="sims-restore-drill-${{ github.run_id }}${z:+-z$z}"
+            ZONE_ARG=(); [ -n "$z" ] && ZONE_ARG=(--zone "$z")
+            echo "Restoring $PG_SERVER as of $AT to $SCRATCH (zone: ${z:-default})"
+            T0=$(date +%s)
+            if az postgres flexible-server restore -g "$PG_RG" --name "$SCRATCH" \
+                 --source-server "$PG_SERVER" --restore-time "$AT" "${ZONE_ARG[@]}" -o none; then
+              OK=1; break
+            fi
+            echo "- Restore attempt in zone ${z:-default} failed" | tee -a $GITHUB_STEP_SUMMARY
+          done
+          [ $OK = 1 ] || { echo "::error::Restore failed in every zone tried"; exit 1; }
+          T1=$(date +%s)
+          echo "SCRATCH=$SCRATCH" >> $GITHUB_ENV
+          echo "- Restore point: $AT (zone ${z:-default})" | tee -a $GITHUB_STEP_SUMMARY
+          echo "- Restore took: $(( (T1 - T0) / 60 )) min" | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: Verify scratch server
+        if: ${{ inputs.mode == 'restore-drill' }}
+        run: |
+          set -euo pipefail
+          MYIP=$(curl -s https://api.ipify.org)
+          az postgres flexible-server firewall-rule create -g "$PG_RG" --server-name "$SCRATCH" \
+            --name drill-runner --start-ip-address "$MYIP" --end-ip-address "$MYIP" -o none
+          # The deploy principal can't read Key Vault, and the scratch copy is thrown away,
+          # so give the scratch server (only) a one-off admin password.
+          export PGPASSWORD="$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 28)Aa1!"
+          echo "::add-mask::$PGPASSWORD"
+          az postgres flexible-server update -g "$PG_RG" -n "$SCRATCH" --admin-password "$PGPASSWORD" -o none
+          export PGUSER="$(az postgres flexible-server show -g "$PG_RG" -n "$SCRATCH" --query administratorLogin -o tsv)"
+          export PGDATABASE=postgres PGSSLMODE=require
+          export PGHOST="$SCRATCH.postgres.database.azure.com"
+          q() { psql -qtAX -v ON_ERROR_STOP=1 -c "$1"; }
+          TABLES=$(q "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")
+          MIG=$(q 'select "MigrationId" from "__EFMigrationsHistory" order by "MigrationId" desc limit 1')
+          {
+            echo "## Scratch server verification"
+            echo "- Connected: yes"
+            echo "- Tables: $TABLES"
+            echo "- Latest EF migration in restored DB: \`$MIG\`"
+            echo "- Latest migration in repo: \`$(ls backend/src/SIMS.Infrastructure/Migrations 2>/dev/null | grep -E '^[0-9]{14}_.*\.cs$' | grep -v Designer | sort | tail -1 | sed 's/\.cs$//')\`"
+          } | tee -a $GITHUB_STEP_SUMMARY
+          FAIL=0
+          for t in insureds policies quotes invoices carriers agents users; do
+            EXISTS=$(q "select to_regclass('public.$t') is not null")
+            if [ "$EXISTS" != "t" ]; then echo "- $t: (table not found)" | tee -a $GITHUB_STEP_SUMMARY; continue; fi
+            HAS=$(q "select exists(select 1 from public.$t)")
+            if [ "$HAS" = "t" ]; then echo "- $t: has rows" | tee -a $GITHUB_STEP_SUMMARY; else echo "- $t: EMPTY" | tee -a $GITHUB_STEP_SUMMARY; FAIL=1; fi
+          done
+          [ $FAIL = 0 ] || { echo "::error::A core table is empty in the restored copy"; exit 1; }
+
+      - name: Delete scratch server
+        if: ${{ always() && inputs.mode == 'restore-drill' && !inputs.keep_scratch_server }}
+        run: |
+          set -uo pipefail
+          for n in $(az postgres flexible-server list -g "$PG_RG" --query "[?starts_with(name, 'sims-restore-drill-${{ github.run_id }}')].name" -o tsv); do
+            if az postgres flexible-server delete -g "$PG_RG" -n "$n" --yes -o none 2>/dev/null; then
+              echo "- Scratch server $n deleted" | tee -a $GITHUB_STEP_SUMMARY
+            else
+              echo "- $n: nothing to delete (failed restore leaves no server)" | tee -a $GITHUB_STEP_SUMMARY
+            fi
+          done

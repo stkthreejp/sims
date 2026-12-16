@@ -1133,7 +1133,19 @@ function TransactionRows({
     },
     onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Non-renewal could not be completed'),
   })
-  const completePending = completeCancellation.isPending || completeNonRenewal.isPending
+  const rescindCancellation = useMutation({
+    mutationFn: (reason: string) => policiesApi.rescindCancellationNotice(t.policyId, t.id, { reason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['policies'] })
+      qc.invalidateQueries({ queryKey: ['policies', t.policyId, 'transactions', t.id, 'artifacts'] })
+      toast.success('Cancellation notice rescinded')
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.errorMessage ?? 'Cancellation notice could not be rescinded'),
+  })
+  const canRescindCancellation = canCompleteCancellation &&
+    t.transactionType === 'Cancellation' &&
+    (t.status === 'NoticePending' || t.status === 'NoticeSent' || t.status === 'PendingEffectiveDate')
+  const completePending = completeCancellation.isPending || completeNonRenewal.isPending || rescindCancellation.isPending
 
   return (
     <>
@@ -1237,6 +1249,21 @@ function TransactionRows({
                 }}
               >
                 <Check className="h-3.5 w-3.5" /> Complete
+              </button>
+            )}
+            {canRescindCancellation && (
+              <button
+                type="button"
+                className="sd-btn outline sm"
+                disabled={completePending}
+                title="Withdraw this cancellation notice (e.g. the premium was paid). The policy stays active."
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const reason = prompt('Reason for rescinding this cancellation notice?')?.trim()
+                  if (reason) rescindCancellation.mutate(reason)
+                }}
+              >
+                <X className="h-3.5 w-3.5" /> Rescind
               </button>
             )}
           </div>

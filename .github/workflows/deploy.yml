@@ -116,6 +116,7 @@ jobs:
             -f backend/src/SIMS.API/Dockerfile \
             --build-arg ASPNET_IMAGE=${{ env.ACR_LOGIN_SERVER }}/dotnet/aspnet:8.0 \
             --build-arg SDK_IMAGE=${{ env.ACR_LOGIN_SERVER }}/dotnet/sdk:8.0 \
+            --build-arg BUILD_SHA=${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-api:${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-api:latest \
             backend/
@@ -125,6 +126,7 @@ jobs:
       - name: Build and push Frontend image
         run: |
           docker build \
+            --build-arg BUILD_SHA=${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-frontend:${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-frontend:latest \
             frontend/
@@ -177,4 +179,22 @@ jobs:
             sleep 15
           done
           echo "ERROR: Frontend did not become reachable after ~4 minutes."
+          exit 1
+
+      - name: Smoke test — new build is serving
+        run: |
+          # Health alone can be answered by the old container while the new one starts.
+          API_HOST=$(az webapp list --query "[?name=='sims-api-test'].defaultHostName | [0]" -o tsv)
+          FE_HOST=$(az webapp list --query "[?name=='sims-frontend-test'].defaultHostName | [0]" -o tsv)
+          for i in $(seq 1 24); do
+            api=$(curl -s --max-time 20 "https://$API_HOST/health/version" | jq -r '.sha // empty' 2>/dev/null || true)
+            fe=$(curl -s --max-time 20 "https://$FE_HOST/version.txt?t=$(date +%s)" | tr -d '[:space:]' || true)
+            echo "Attempt $i/24: api=${api:-?} frontend=${fe:-?}"
+            if [ "$api" = "${{ github.sha }}" ] && [ "$fe" = "${{ github.sha }}" ]; then
+              echo "Both apps are serving ${{ github.sha }}."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "ERROR: new build not serving after ~6 minutes."
           exit 1

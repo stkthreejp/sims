@@ -96,8 +96,8 @@ public class InvoicingService : IInvoicingService
             agentCommRate = quote.EffectiveAgentRate;
         }
 
-        decimal commissionAmount = Math.Round(grossForCommission * carrierCommRate, 4);
-        decimal agentCommissionAmount = Math.Round(grossForCommission * agentCommRate, 4);
+        decimal commissionAmount = Math.Round(grossForCommission * carrierCommRate, 2, MidpointRounding.AwayFromZero);
+        decimal agentCommissionAmount = Math.Round(grossForCommission * agentCommRate, 2, MidpointRounding.AwayFromZero);
 
         var invoiceDate = DateOnly.FromDateTime(DateTime.UtcNow);
         var seq = await NextSequenceValueAsync(db, "invoice_number_seq", ct);

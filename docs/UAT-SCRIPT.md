@@ -74,7 +74,7 @@
 
 | # | Step | Expected | Result / note |
 |---|---|---|---|
-| 6.1 | Bordereaux Workbench → premium preview for the bind month. | Bound transaction (and the endorsement) appear in their invoice-date month with gross, commission and net-due-carrier. | |
+| 6.1 | Bordereaux Workbench → premium preview for the bind month. | Each transaction appears in the **later of its effective date and invoice date** (e.g. an endorsement effective 1/1 billed 2/1 reports in February; one effective 6/15 billed in December reports in June), with gross, commission and net-due-carrier. | |
 | 6.2 | Create the run, then export. | London BDX + Account Current XLSX download; UMR and coverholder fields filled; validation summary clear. | |
 | 6.3 | Create a second run for the same month. | Run #2 is created; run #1 is unchanged. Note whether the same items appear again (they will today — known gap §9). | |
 

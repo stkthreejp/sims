@@ -72,6 +72,9 @@ export const policiesApi = {
   completeCancellation: (id: string, txnId: string, data: CompleteCancellation) =>
     apiClient.post<Policy>(`/policies/${id}/cancellations/${txnId}/complete`, data).then((r) => r.data),
 
+  rescindCancellationNotice: (id: string, txnId: string, data: { reason: string }) =>
+    apiClient.post<Policy>(`/policies/${id}/cancellations/${txnId}/rescind`, data).then((r) => r.data),
+
   reinstate: (id: string, data: ReinstatePolicy) =>
     apiClient.post<Policy>(`/policies/${id}/reinstate`, data).then((r) => r.data),
 
