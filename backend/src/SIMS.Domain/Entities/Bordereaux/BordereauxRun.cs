@@ -25,7 +25,12 @@ public class BordereauxRun : BaseEntity
     public string ReconciliationSummaryJson { get; set; } = "{}";
     public string ProfileSnapshotJson { get; set; } = "{}";
     public string SourceRowsSnapshotJson { get; set; } = "[]";
+    public DateTime? SubmittedAt { get; set; }
+    public Guid? SubmittedById { get; set; }
+    public string? SubmissionReference { get; set; }
 
     public BordereauxProfile Profile { get; set; } = null!;
     public User? GeneratedBy { get; set; }
+    public User? SubmittedBy { get; set; }
+    public ICollection<BordereauxReportedItem> ReportedItems { get; set; } = new List<BordereauxReportedItem>();
 }

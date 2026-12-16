@@ -25,7 +25,10 @@ public record BordereauxRunDto(
     string ValidationSummaryJson,
     string ReconciliationSummaryJson,
     string ProfileSnapshotJson,
-    string SourceRowsSnapshotJson);
+    string SourceRowsSnapshotJson,
+    DateTime? SubmittedAt = null,
+    Guid? SubmittedById = null,
+    string? SubmissionReference = null);
 
 public record CreatePremiumBordereauxRunRequest(
     DateOnly PeriodStart,
@@ -37,6 +40,10 @@ public record ReconcileBordereauxRunRequest(
     decimal AccountCurrentGrossCommissionTotal,
     decimal AccountCurrentFeesTotal,
     decimal AccountCurrentNetDueCarrierTotal);
+
+/// <summary>Optional note recorded when a run is marked sent to the carrier (e.g. the email subject or date sent).</summary>
+public record MarkBordereauxRunSubmittedRequest(
+    string? SubmissionReference);
 
 public enum BordereauxRunFileKind
 {

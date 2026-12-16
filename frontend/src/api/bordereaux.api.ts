@@ -67,6 +67,14 @@ export const reconcileBordereauxRun = (
 export const generateBordereauxExportPackage = (runId: string): Promise<BordereauxRun> =>
   apiClient.post<BordereauxRun>(`${BASE}/premium-runs/${runId}/export-package`).then((r) => r.data)
 
+export const markBordereauxRunSubmitted = (
+  runId: string,
+  submissionReference?: string | null,
+): Promise<BordereauxRun> =>
+  apiClient.post<BordereauxRun>(`${BASE}/premium-runs/${runId}/mark-submitted`, {
+    submissionReference: submissionReference ?? null,
+  }).then((r) => r.data)
+
 export const downloadBordereauxRunCsv = async (runId: string): Promise<void> => {
   const res = await apiClient.get<Blob>(`${BASE}/premium-runs/${runId}/csv`, { responseType: 'blob' })
   const disposition = res.headers['content-disposition'] as string | undefined

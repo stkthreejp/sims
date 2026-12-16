@@ -79,7 +79,7 @@ Everything in Gate A, plus:
 4. **Once-and-only-once carrier reporting** — BDX run stamping + mark-submitted closure. (§WS7)
 5. **Cancellation notices compliant** — statutory minimums enforced from the in-system chart (**Kentucky chart data + state-normalization fix required first**); proof-of-mailing; additional-interest copies. (§WS13)
 6. **Claims scoped and correct.** ✅ code-side; operational loads remain. (§WS10)
-7. **Staff can operate daily workflows in the UI** — claims ✅, BDX CSV ✅; **open: mark-submitted (WS7), endorsement-issue + start-renewal buttons (WS5-R Batch 3)**.
+7. **Staff can operate daily workflows in the UI** — claims ✅, BDX CSV ✅; **open: endorsement-issue + start-renewal buttons (WS5-R Batch 3)**.
 8. **Producer licensing** — model built (F9a ✅); **open: bind-time hard block for the risk state + expiration report**. (§WS13)
 9. **NEW — Binding-authority capacity**: written premium tracked against binder aggregates; at minimum a monitored utilization report + SOP before first live bind, bind-time guard by end of Gate B. (§WS15)
 10. **NEW — Sanctions screening**: documented OFAC screening SOP with evidence captured at bind/payee-creation (build automation post-UAT). (§WS13a)
@@ -179,9 +179,9 @@ Full finding detail: `docs/SETUP-AUDIT-2026-07-04.md`. Engineering rules adopted
 
 ### WS7 — Bordereaux — ✅ pipeline done / ❌ reporting-integrity gaps (P0 for Gate B)
 Ground-truth annotations (2026-07-04): profile readiness = required tabs + UMR statics; YoA auto-derived from transaction effective year (F2 interim); reconciliation optional for the London flow (F8); profile creation no longer requires tabs/columns up front (F4).
-- [ ] **(P0) Once-and-only-once ledger** — stamp `BordereauxRunId` at submission; next preview = "≤ periodEnd AND not yet reported"; unreported-prior-items validation row. Test: late invoice appears next run; nothing appears on two submitted runs.
+- [x] **(P0) Once-and-only-once ledger** — stamp `BordereauxRunId` at submission; next preview = "≤ periodEnd AND not yet reported"; unreported-prior-items validation row. Test: late invoice appears next run; nothing appears on two submitted runs. *(2026-12-16: `bordereaux_reported_items` ledger, unique per carrier + invoice, written when a run is marked submitted. Preview leaves out anything already reported to the carrier and carries in unreported items dated before the period, back to the profile's first submitted run, flagged `UNREPORTED_PRIOR_PERIOD_ITEM`. Reporting date stays the later of effective date and invoice date.)*
 - [x] **(P0, lands with WS11)** Return-premium (and reinstatement) rows flow onto the BDX automatically. *(2026-12-16: cancellation/return-endorsement credit notes and reinstatement invoices are tied to their transactions, so the invoice-driven BDX picks them up as CP/RP/RN rows; confirm each profile's included transaction types.)*
-- [ ] (P1) Mark-submitted closure state in the Workbench (the stamping hook).
+- [x] (P1) Mark-submitted closure state in the Workbench (the stamping hook). *(2026-12-16: run status `Submitted`, Workbench "Mark Submitted" button with an optional sent note; needs generated files and no blocking validation errors; a submitted run's files can't be regenerated.)*
 - [ ] (P2) `requireReconciliation` flag is decorative — remove from default profile (F8 cleanup). BDX profile unique-index embeds mutable `IsActive` + runs cascade-delete from profiles — migration (D13, in WS5-R Batch 4 housekeeping).
 - [ ] (P2) Carrier settlement netting — manual at launch.
 - Post-launch: **Binder (binding-authority period) entity** — per program/carrier/LOB with UMR/section/YoA resolving from the binder period (WS14; resolves the UMR dual-source and F2 end-state).

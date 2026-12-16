@@ -53,6 +53,7 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
     public DbSet<SurplusLinesStateSetup> SurplusLinesStateSetups => Set<SurplusLinesStateSetup>();
     public DbSet<BordereauxProfile> BordereauxProfiles => Set<BordereauxProfile>();
     public DbSet<BordereauxRun> BordereauxRuns => Set<BordereauxRun>();
+    public DbSet<BordereauxReportedItem> BordereauxReportedItems => Set<BordereauxReportedItem>();
     public DbSet<UnderwritingGuidelineDocument> UnderwritingGuidelineDocuments => Set<UnderwritingGuidelineDocument>();
     public DbSet<UnderwritingGuidelineControl> UnderwritingGuidelineControls => Set<UnderwritingGuidelineControl>();
     public DbSet<UnderwritingGuidelineAuditLog> UnderwritingGuidelineAuditLogs => Set<UnderwritingGuidelineAuditLog>();
