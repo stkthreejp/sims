@@ -85,27 +85,37 @@ jobs:
           MINUTES: ${{ inputs.minutes_ago }}
           ZONE: ${{ inputs.zone }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           SRC=$(az postgres flexible-server show -g "$PG_RG" -n "$PG_SERVER" -o json)
           LOC=$(echo "$SRC" | jq -r .location); SKU=$(echo "$SRC" | jq -r .sku.name)
-          echo "- Source zone: $(echo "$SRC" | jq -r .availabilityZone), location $LOC" >> $GITHUB_STEP_SUMMARY
+          echo "- Source zone: $(echo "$SRC" | jq -r .availabilityZone), location $LOC" | tee -a $GITHUB_STEP_SUMMARY
           az postgres flexible-server list-skus -l "$LOC" -o json \
             | jq -r --arg s "$SKU" '[.[].supportedServerEditions[]?.supportedServerSkus[]? | select(.name==$s)][0] | "- \(.name) zones in region: \(.supportedZones // [] | join(","))"' \
-            >> $GITHUB_STEP_SUMMARY || true
-          ZONE_ARG=()
-          if [ -n "$ZONE" ]; then
-            if az postgres flexible-server restore --help | grep -q -- '--zone'; then ZONE_ARG=(--zone "$ZONE"); else echo "::warning::this az version has no --zone on restore"; fi
-          fi
-          SCRATCH="sims-restore-drill-${{ github.run_id }}"
-          echo "SCRATCH=$SCRATCH" >> $GITHUB_ENV
+            | tee -a $GITHUB_STEP_SUMMARY || true
+          HAS_ZONE=0
+          az postgres flexible-server restore --help | grep -q -- '--zone' && HAS_ZONE=1
+          # Burstable capacity in a zone comes and goes (SkuNotAvailable). Try the asked
+          # zone, or Azure's default placement then each zone in turn.
+          if [ -n "$ZONE" ]; then TRIES=("$ZONE"); else TRIES=("" 1 2 3); fi
+          [ $HAS_ZONE = 1 ] || TRIES=("")
           AT=$(date -u -d "-${MINUTES} minutes" +%Y-%m-%dT%H:%M:%SZ)
-          echo "Restoring $PG_SERVER as of $AT to $SCRATCH"
-          T0=$(date +%s)
-          az postgres flexible-server restore -g "$PG_RG" --name "$SCRATCH" \
-            --source-server "$PG_SERVER" --restore-time "$AT" "${ZONE_ARG[@]}" -o none
+          OK=0
+          for z in "${TRIES[@]}"; do
+            SCRATCH="sims-restore-drill-${{ github.run_id }}${z:+-z$z}"
+            ZONE_ARG=(); [ -n "$z" ] && ZONE_ARG=(--zone "$z")
+            echo "Restoring $PG_SERVER as of $AT to $SCRATCH (zone: ${z:-default})"
+            T0=$(date +%s)
+            if az postgres flexible-server restore -g "$PG_RG" --name "$SCRATCH" \
+                 --source-server "$PG_SERVER" --restore-time "$AT" "${ZONE_ARG[@]}" -o none; then
+              OK=1; break
+            fi
+            echo "- Restore attempt in zone ${z:-default} failed" | tee -a $GITHUB_STEP_SUMMARY
+          done
+          [ $OK = 1 ] || { echo "::error::Restore failed in every zone tried"; exit 1; }
           T1=$(date +%s)
-          echo "- Restore point: $AT" >> $GITHUB_STEP_SUMMARY
-          echo "- Restore took: $(( (T1 - T0) / 60 )) min" >> $GITHUB_STEP_SUMMARY
+          echo "SCRATCH=$SCRATCH" >> $GITHUB_ENV
+          echo "- Restore point: $AT (zone ${z:-default})" | tee -a $GITHUB_STEP_SUMMARY
+          echo "- Restore took: $(( (T1 - T0) / 60 )) min" | tee -a $GITHUB_STEP_SUMMARY
 
       - name: Verify scratch server
         if: ${{ inputs.mode == 'restore-drill' }}
@@ -140,10 +150,13 @@ jobs:
           [ $FAIL = 0 ] || { echo "::error::A core table is empty in the restored copy"; exit 1; }
 
       - name: Delete scratch server
-        if: ${{ always() && inputs.mode == 'restore-drill' && !inputs.keep_scratch_server && env.SCRATCH != '' }}
+        if: ${{ always() && inputs.mode == 'restore-drill' && !inputs.keep_scratch_server }}
         run: |
-          if [ -z "$(az postgres flexible-server list -g "$PG_RG" --query "[?name=='$SCRATCH'].name" -o tsv)" ]; then
-            echo "- No scratch server to delete" >> $GITHUB_STEP_SUMMARY; exit 0
-          fi
-          az postgres flexible-server delete -g "$PG_RG" -n "$SCRATCH" --yes -o none
-          echo "- Scratch server deleted" >> $GITHUB_STEP_SUMMARY
+          set -uo pipefail
+          for n in $(az postgres flexible-server list -g "$PG_RG" --query "[?starts_with(name, 'sims-restore-drill-${{ github.run_id }}')].name" -o tsv); do
+            if az postgres flexible-server delete -g "$PG_RG" -n "$n" --yes -o none 2>/dev/null; then
+              echo "- Scratch server $n deleted" | tee -a $GITHUB_STEP_SUMMARY
+            else
+              echo "- $n: nothing to delete (failed restore leaves no server)" | tee -a $GITHUB_STEP_SUMMARY
+            fi
+          done
