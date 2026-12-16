@@ -152,7 +152,7 @@ Quote on the configured program/carrier, rate, and compare **quote grand total**
 - [ ] Renewal quote creates from the policy; rates on the **current** GL_v2 version.
 
 ### T14 — Bordereaux month-end
-- [ ] Workbench: premium preview shows the bound transaction in its **invoice-date** month with correct gross/commission/net-due-carrier.
+- [ ] Workbench: premium preview shows the bound transaction in the month of the **later of its effective date and invoice date** (profile date basis `EffectiveOrBoundDateGreater`) with correct gross/commission/net-due-carrier.
 - [ ] Create run snapshot → run #1; validation summary **clear** (no missing London-LOB or SL-setup warnings if Phases 1/4 done).
 - [ ] Generate export package → London BDX + Account Current XLSX download; UMR/PIN/statics present; commission from invoice stamp.
 - [ ] *(Optional — F8)* Reconcile is **not required** for the London flow (BDX + Account Current derive from the same snapshot; London bills from what's sent). Exercise only if checking against external/actual-cash figures: matching totals → **Matched**; off-by-$1 → **Mismatch**.
