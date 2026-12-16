@@ -19,6 +19,9 @@ on:
       minutes_ago:
         description: Restore point, minutes before now (restore-drill only)
         default: '30'
+      zone:
+        description: Availability zone for the scratch server (blank = Azure picks; use when a zone lacks capacity)
+        default: ''
       keep_scratch_server:
         description: Keep the scratch server afterwards (you delete it by hand)
         type: boolean
@@ -80,15 +83,26 @@ jobs:
         if: ${{ inputs.mode == 'restore-drill' }}
         env:
           MINUTES: ${{ inputs.minutes_ago }}
+          ZONE: ${{ inputs.zone }}
         run: |
           set -euo pipefail
+          SRC=$(az postgres flexible-server show -g "$PG_RG" -n "$PG_SERVER" -o json)
+          LOC=$(echo "$SRC" | jq -r .location); SKU=$(echo "$SRC" | jq -r .sku.name)
+          echo "- Source zone: $(echo "$SRC" | jq -r .availabilityZone), location $LOC" >> $GITHUB_STEP_SUMMARY
+          az postgres flexible-server list-skus -l "$LOC" -o json \
+            | jq -r --arg s "$SKU" '[.[].supportedServerEditions[]?.supportedServerSkus[]? | select(.name==$s)][0] | "- \(.name) zones in region: \(.supportedZones // [] | join(","))"' \
+            >> $GITHUB_STEP_SUMMARY || true
+          ZONE_ARG=()
+          if [ -n "$ZONE" ]; then
+            if az postgres flexible-server restore --help | grep -q -- '--zone'; then ZONE_ARG=(--zone "$ZONE"); else echo "::warning::this az version has no --zone on restore"; fi
+          fi
           SCRATCH="sims-restore-drill-${{ github.run_id }}"
           echo "SCRATCH=$SCRATCH" >> $GITHUB_ENV
           AT=$(date -u -d "-${MINUTES} minutes" +%Y-%m-%dT%H:%M:%SZ)
           echo "Restoring $PG_SERVER as of $AT to $SCRATCH"
           T0=$(date +%s)
           az postgres flexible-server restore -g "$PG_RG" --name "$SCRATCH" \
-            --source-server "$PG_SERVER" --restore-time "$AT" -o none
+            --source-server "$PG_SERVER" --restore-time "$AT" "${ZONE_ARG[@]}" -o none
           T1=$(date +%s)
           echo "- Restore point: $AT" >> $GITHUB_STEP_SUMMARY
           echo "- Restore took: $(( (T1 - T0) / 60 )) min" >> $GITHUB_STEP_SUMMARY
@@ -128,5 +142,8 @@ jobs:
       - name: Delete scratch server
         if: ${{ always() && inputs.mode == 'restore-drill' && !inputs.keep_scratch_server && env.SCRATCH != '' }}
         run: |
+          if [ -z "$(az postgres flexible-server list -g "$PG_RG" --query "[?name=='$SCRATCH'].name" -o tsv)" ]; then
+            echo "- No scratch server to delete" >> $GITHUB_STEP_SUMMARY; exit 0
+          fi
           az postgres flexible-server delete -g "$PG_RG" -n "$SCRATCH" --yes -o none
           echo "- Scratch server deleted" >> $GITHUB_STEP_SUMMARY
