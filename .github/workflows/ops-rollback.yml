@@ -1,0 +1,125 @@
+name: Ops - Roll back staging
+
+# Redeploys an earlier image (by commit SHA) to sims-api-test and sims-frontend-test,
+# then runs the same health smoke tests as deploy.yml. Roll forward again by
+# re-running this with the newer SHA, or by any push to main.
+#
+# Schema rule: the API runs EF migrations on startup and migrations only go forward.
+# Rolling the API back past a commit that added a migration leaves old code on a
+# newer schema. This workflow refuses that unless allow_schema_rollback is ticked;
+# for that case restore the database too (see docs/runbooks/BACKUP-AND-ROLLBACK.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Full or short commit SHA whose images to deploy
+        required: true
+      confirm:
+        description: Type ROLLBACK to confirm
+        required: true
+      allow_schema_rollback:
+        description: Allow a target older than the latest EF migration (DB restore needed)
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-azure-test
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check confirmation
+        if: ${{ inputs.confirm != 'ROLLBACK' }}
+        run: |
+          echo "::error::confirm must be ROLLBACK"
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Resolve target and check schema compatibility
+        env:
+          TARGET: ${{ inputs.target_sha }}
+          ALLOW: ${{ inputs.allow_schema_rollback }}
+        run: |
+          set -euo pipefail
+          FULL=$(git rev-parse --verify "${TARGET}^{commit}")
+          echo "TARGET_FULL=$FULL" >> $GITHUB_ENV
+          LAST_MIG=$(git log -1 --format=%H origin/main -- backend/src/SIMS.Infrastructure/Migrations)
+          echo "Latest migration commit on main: $LAST_MIG"
+          if git merge-base --is-ancestor "$LAST_MIG" "$FULL"; then
+            echo "Target includes the latest migration: code-only rollback, no DB change needed."
+          elif [ "$ALLOW" = "true" ]; then
+            echo "::warning::Target predates the latest migration. Old code will run against the newer schema unless the DB is restored."
+          else
+            echo "::error::Target $FULL predates migration commit $LAST_MIG. Re-run with allow_schema_rollback only alongside a DB restore."
+            exit 1
+          fi
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Check images exist and record what is running now
+        run: |
+          set -euo pipefail
+          ACR=${{ secrets.ACR_NAME }}
+          echo "ACR_LOGIN_SERVER=$(az acr show --name $ACR --query loginServer -o tsv)" >> $GITHUB_ENV
+          for repo in sims-api sims-frontend; do
+            if ! az acr repository show-tags --name $ACR --repository $repo -o tsv | grep -qx "$TARGET_FULL"; then
+              echo "::error::$repo:$TARGET_FULL not found in ACR"
+              exit 1
+            fi
+          done
+          RG=$(az webapp list --query "[?name=='sims-api-test'].resourceGroup | [0]" -o tsv)
+          echo "RG=$RG" >> $GITHUB_ENV
+          {
+            echo "### Before rollback"
+            for app in sims-api-test sims-frontend-test; do
+              echo "- $app: \`$(az webapp config show -g $RG -n $app --query linuxFxVersion -o tsv | sed 's#.*:##')\`"
+            done
+            echo "### Target"
+            echo "- \`$TARGET_FULL\`"
+          } >> $GITHUB_STEP_SUMMARY
+          echo "DEPLOY_START=$(date +%s)" >> $GITHUB_ENV
+
+      - name: Deploy API
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: sims-api-test
+          images: ${{ env.ACR_LOGIN_SERVER }}/sims-api:${{ env.TARGET_FULL }}
+
+      - name: Deploy Frontend
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: sims-frontend-test
+          images: ${{ env.ACR_LOGIN_SERVER }}/sims-frontend:${{ env.TARGET_FULL }}
+
+      - name: Smoke test
+        run: |
+          set -uo pipefail
+          check() {
+            local host=$1 path=$2 tries=$3
+            for i in $(seq 1 $tries); do
+              s=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "https://$host$path" || echo 000)
+              echo "$host$path attempt $i: HTTP $s"
+              if [ "$s" = "200" ] || [ "$s" = "304" ]; then return 0; fi
+              sleep 15
+            done
+            return 1
+          }
+          API_HOST=$(az webapp list --query "[?name=='sims-api-test'].defaultHostName | [0]" -o tsv)
+          FE_HOST=$(az webapp list --query "[?name=='sims-frontend-test'].defaultHostName | [0]" -o tsv)
+          check "$API_HOST" /health/ready 20 || { echo "::error::API not healthy"; exit 1; }
+          check "$FE_HOST" / 16 || { echo "::error::Frontend not reachable"; exit 1; }
+          {
+            echo "### After rollback (healthy $(( $(date +%s) - DEPLOY_START ))s after deploy started)"
+            for app in sims-api-test sims-frontend-test; do
+              echo "- $app: \`$(az webapp config show -g $RG -n $app --query linuxFxVersion -o tsv | sed 's#.*:##')\`"
+            done
+          } >> $GITHUB_STEP_SUMMARY
