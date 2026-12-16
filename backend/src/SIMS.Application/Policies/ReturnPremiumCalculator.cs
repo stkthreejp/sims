@@ -137,8 +137,9 @@ public static class ReturnPremiumCalculator
 
     /// <summary>
     /// The mirror of a cancellation's return premium. Reinstating on the cancellation date
-    /// re-charges exactly what was returned (cancel + reinstate nets to zero). Reinstating later
-    /// leaves the gap uncovered and re-charges pro-rata from the reinstatement date.
+    /// re-charges exactly what was returned (cancel + reinstate nets to zero). PolicyService only
+    /// allows that case (a later restart is a rewrite); the pro-rata lapse branch is kept for
+    /// completeness.
     /// </summary>
     public static ReinstatementChargeCalculation CalculateReinstatement(
         DateOnly cancellationDate,

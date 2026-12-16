@@ -2382,9 +2382,12 @@ function ReinstatePolicyModal({
   return (
     <ActionModal title="Reinstate Policy" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Reinstatement Date">
-          <input type="date" required value={reinstatedDate} onChange={(e) => setReinstatedDate(e.target.value)} className={inputClass} />
+        <Field label="Reinstatement Date (the cancellation date)">
+          <input type="date" required readOnly={!!policy.cancelledDate} value={reinstatedDate} onChange={(e) => setReinstatedDate(e.target.value)} className={inputClass} />
         </Field>
+        <p className="text-xs" style={{ color: 'var(--ink-3)' }}>
+          A reinstatement restores cover back to the cancellation date with no gap. To restart cover from a later date, use Rewrite for a new term instead.
+        </p>
         <Field label="Reason">
           <textarea rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} className={textareaClass} />
         </Field>
@@ -2401,10 +2404,7 @@ function ReinstatePolicyModal({
               <>
                 <div><span className="font-medium">Cancelled:</span> {formatDate(charge.cancellationDate)} (returned {formatCurrency(Math.abs(charge.cancellationReturnPremium))})</div>
                 <div>
-                  <span className="font-medium">Premium re-charged:</span> {formatCurrency(charge.reinstatementPremium)}
-                  {charge.lapseDays > 0
-                    ? ` (pro-rata from the reinstatement date; the ${charge.lapseDays}-day gap stays uncovered)`
-                    : ' (no gap: mirrors the return in full)'}
+                  <span className="font-medium">Premium re-charged:</span> {formatCurrency(charge.reinstatementPremium)} (mirrors the return in full)
                 </div>
               </>
             )}

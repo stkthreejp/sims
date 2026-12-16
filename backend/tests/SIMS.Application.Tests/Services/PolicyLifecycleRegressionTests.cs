@@ -1164,6 +1164,30 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("Reinstatement", reinstatement.PremiumCalculationMethod);
     }
 
+    [Fact]
+    public async Task Reinstatement_AfterTheCancellationDateIsRejectedAsARewrite()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+        Assert.True((await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, UserAccessScope.All(fixture.UserId))).IsSuccess);
+
+        var preview = await policyService.GetReinstatementPreviewAsync(fixture.Policy.Id, new DateOnly(2026, 7, 15), UserAccessScope.All(fixture.UserId));
+        var result = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = new DateOnly(2026, 7, 15),
+            Reason = "Payment received late",
+        }, UserAccessScope.All(fixture.UserId), [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.Equal("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION", preview.ErrorCode);
+        Assert.Equal("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION", result.ErrorCode);
+        Assert.Equal(PolicyStatus.Cancelled, fixture.Policy.Status);
+        Assert.Single(invoicing.BindRequests);
+    }
+
     private static async Task<PolicyTransactionDto> IssueTestCancellationNoticeAsync(PolicyService policyService, PolicyFixture fixture, DateOnly mailingDate)
     {
         var notice = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
@@ -1943,7 +1967,7 @@ public class PolicyLifecycleRegressionTests
 
         var result = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
         {
-            ReinstatedDate = new DateOnly(2026, 7, 15),
+            ReinstatedDate = new DateOnly(2026, 7, 1),
             Reason = "Payment received",
         }, UserAccessScope.All(fixture.UserId));
 
@@ -1979,7 +2003,7 @@ public class PolicyLifecycleRegressionTests
 
         var result = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
         {
-            ReinstatedDate = new DateOnly(2026, 7, 15),
+            ReinstatedDate = new DateOnly(2026, 7, 1),
             Reason = "Payment received",
             Notes = "Producer confirmed payment.",
         }, UserAccessScope.All(fixture.UserId), [AppPermissions.UnderwritingAuthorityApprove]);
@@ -1989,18 +2013,18 @@ public class PolicyLifecycleRegressionTests
         Assert.Null(fixture.Policy.CancelledDate);
         var transaction = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Reinstatement);
         Assert.Equal(PolicyTransactionStatus.Issued, transaction.Status);
-        Assert.Equal(new DateOnly(2026, 7, 15), transaction.EffectiveDate);
+        Assert.Equal(new DateOnly(2026, 7, 1), transaction.EffectiveDate);
         Assert.Equal("Payment received", transaction.ReasonText);
-        // Cancelled 2026-07-01 with a calculated pro-rata return; reinstated 14 days later, so the
-        // gap stays uncovered and the re-charge runs from the reinstatement date (WS11).
+        // Cancelled 2026-07-01 with a calculated pro-rata return; reinstated back to the
+        // cancellation date, so the re-charge mirrors the return exactly (WS11).
         var cancellationTxn = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Cancellation);
         Assert.True(cancellationTxn.PremiumChange < 0);
-        var expectedCharge = Math.Round(-cancellationTxn.PremiumChange * 170m / 184m, 0, MidpointRounding.AwayFromZero);
+        var expectedCharge = -cancellationTxn.PremiumChange;
         Assert.Equal(expectedCharge, transaction.PremiumChange);
         Assert.Equal(transaction.PremiumBefore + expectedCharge, transaction.NewTotalPremium);
         Assert.Equal(fixture.Policy.TotalPremium, transaction.NewTotalPremium);
         var detail = await db.Set<PolicyReinstatementDetail>().SingleAsync(d => d.PolicyTransactionId == transaction.Id);
-        Assert.Equal(new DateOnly(2026, 7, 15), detail.ReinstatementEffectiveDate);
+        Assert.Equal(new DateOnly(2026, 7, 1), detail.ReinstatementEffectiveDate);
         Assert.Equal("Payment received", detail.Reason);
         Assert.Equal("Producer confirmed payment.", detail.Notes);
         Assert.NotNull(transaction.PriorPolicyVersionId);
@@ -2027,7 +2051,7 @@ public class PolicyLifecycleRegressionTests
         await db.SaveChangesAsync();
         var artifacts = await policyService.GetTransactionArtifactsAsync(fixture.Policy.Id, transaction.Id, UserAccessScope.All(fixture.UserId));
         Assert.True(artifacts.IsSuccess);
-        Assert.Equal(new DateOnly(2026, 7, 15), artifacts.Value!.Transaction.ReinstatementDetail?.ReinstatementEffectiveDate);
+        Assert.Equal(new DateOnly(2026, 7, 1), artifacts.Value!.Transaction.ReinstatementDetail?.ReinstatementEffectiveDate);
         Assert.Equal("Payment received", artifacts.Value.Transaction.ReinstatementDetail?.Reason);
         var document = Assert.Single(artifacts.Value.Documents);
         Assert.Equal(DocumentType.ReinstatementApproval, document.DocumentType);
@@ -2060,7 +2084,7 @@ public class PolicyLifecycleRegressionTests
 
         var blocked = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
         {
-            ReinstatedDate = new DateOnly(2026, 7, 15),
+            ReinstatedDate = new DateOnly(2026, 7, 1),
             Reason = "Payment received",
         }, UserAccessScope.All(fixture.UserId));
 
@@ -2083,7 +2107,7 @@ public class PolicyLifecycleRegressionTests
 
         var reinstated = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
         {
-            ReinstatedDate = new DateOnly(2026, 7, 15),
+            ReinstatedDate = new DateOnly(2026, 7, 1),
             Reason = "Payment received",
         }, UserAccessScope.All(fixture.UserId));
 
@@ -2134,7 +2158,7 @@ public class PolicyLifecycleRegressionTests
 
         var result = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
         {
-            ReinstatedDate = new DateOnly(2026, 7, 15),
+            ReinstatedDate = new DateOnly(2026, 7, 1),
             Reason = "Payment received",
         }, UserAccessScope.All(fixture.UserId));
 

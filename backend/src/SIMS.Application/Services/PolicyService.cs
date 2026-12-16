@@ -1395,8 +1395,9 @@ public class PolicyService : IPolicyService
         if (policy == null) return Result<ReinstatementPreviewDto>.Failure("NOT_FOUND", "Policy not found.");
         if (policy.Status != PolicyStatus.Cancelled || !policy.CancelledDate.HasValue)
             return Result<ReinstatementPreviewDto>.Failure("INVALID_STATUS", "Only cancelled policies can be reinstated.");
-        if (reinstatedDate < policy.CancelledDate.Value || reinstatedDate > policy.ExpirationDate)
-            return Result<ReinstatementPreviewDto>.Failure("INVALID_DATE", "Reinstatement date must be between the cancellation date and the policy expiration.");
+        if (reinstatedDate != policy.CancelledDate.Value)
+            return Result<ReinstatementPreviewDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
+                $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
 
         var cancellation = FindBookedCancellation(policy);
         var charge = ReturnPremiumCalculator.CalculateReinstatement(
@@ -1440,8 +1441,11 @@ public class PolicyService : IPolicyService
             return Result<PolicyDto>.Failure("REASON_REQUIRED", "Reinstatement reason is required.");
         if (dto.ReinstatedDate < policy.EffectiveDate || dto.ReinstatedDate > policy.ExpirationDate)
             return Result<PolicyDto>.Failure("INVALID_DATE", "Reinstatement date must be within the policy term.");
-        if (policy.CancelledDate.HasValue && dto.ReinstatedDate < policy.CancelledDate.Value)
-            return Result<PolicyDto>.Failure("INVALID_DATE", "Reinstatement date cannot be before the cancellation date.");
+        // A reinstatement restores cover back to the cancellation date with no gap; restarting
+        // cover later is a rewrite onto a new term (business rule, 2026-12-16).
+        if (policy.CancelledDate.HasValue && dto.ReinstatedDate != policy.CancelledDate.Value)
+            return Result<PolicyDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
+                $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
         if (policy.Transactions.Any(t => t.TransactionType == TransactionType.Reinstatement
             && t.Status is not (PolicyTransactionStatus.Declined or PolicyTransactionStatus.Withdrawn or PolicyTransactionStatus.Voided)
             && !t.IsDeleted))
