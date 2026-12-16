@@ -400,7 +400,6 @@ public class CancelPolicyDto
     /// <summary>Manual signed return premium. When zero, the return is calculated with ReturnPremiumMethod.</summary>
     public decimal PremiumChange { get; set; }
     public string? ReturnPremiumMethod { get; set; }
-    public decimal? MinimumEarnedPremiumPercent { get; set; }
     public IReadOnlyList<CancellationComplianceChecklistItemDto> ComplianceChecklist { get; set; } = [];
     public Guid[] LegalRequirementSectionIds { get; set; } = [];
     public string? Notes { get; set; }
@@ -424,8 +423,6 @@ public class CompleteCancellationDto
     public string? Notes { get; set; }
     /// <summary>ProRata (default), ShortRate or Flat.</summary>
     public string? ReturnPremiumMethod { get; set; }
-    /// <summary>Optional minimum earned premium, as a percent of written premium (e.g. 25).</summary>
-    public decimal? MinimumEarnedPremiumPercent { get; set; }
     /// <summary>Signed return premium to book instead of the calculated one (zero or negative).</summary>
     public decimal? ReturnPremiumOverride { get; set; }
     public string? OverrideReason { get; set; }

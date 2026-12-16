@@ -460,7 +460,7 @@ export type ReturnPremiumMethod = 'ProRata' | 'ShortRate' | 'Flat'
 
 export const RETURN_PREMIUM_METHOD_LABELS: Record<ReturnPremiumMethod, string> = {
   ProRata: 'Pro-rata',
-  ShortRate: 'Short-rate (keeps 10% of the pro-rata return)',
+  ShortRate: "Short-rate (Lloyd's days table)",
   Flat: 'Flat (return all premium)',
 }
 
@@ -468,7 +468,6 @@ export interface CompleteCancellation {
   completedDate: string
   notes?: string
   returnPremiumMethod?: ReturnPremiumMethod
-  minimumEarnedPremiumPercent?: number
   returnPremiumOverride?: number
   overrideReason?: string
 }

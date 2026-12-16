@@ -1079,7 +1079,7 @@ public class PolicyService : IPolicyService
         }
         else
         {
-            var calculation = await CalculateReturnPremiumAsync(policy, dto.CancelledDate, dto.ReturnPremiumMethod, dto.MinimumEarnedPremiumPercent);
+            var calculation = await CalculateReturnPremiumAsync(policy, dto.CancelledDate, dto.ReturnPremiumMethod);
             if (!calculation.IsSuccess)
                 return Result<PolicyDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
             calculationMethod = calculation.Value!.Method;
@@ -1286,7 +1286,7 @@ public class PolicyService : IPolicyService
             return Result<PolicyDto>.Failure("CANCELLATION_NOT_EFFECTIVE", "Cancellation cannot be completed before the effective cancellation date.");
 
         var cancellationDate = transaction.CancellationDetail.CancellationEffectiveDate;
-        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, dto.ReturnPremiumMethod, dto.MinimumEarnedPremiumPercent);
+        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, dto.ReturnPremiumMethod);
         if (!calculation.IsSuccess)
             return Result<PolicyDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
         var calc = calculation.Value!;
@@ -1348,7 +1348,7 @@ public class PolicyService : IPolicyService
     }
 
     public async Task<Result<ReturnPremiumPreviewDto>> GetReturnPremiumPreviewAsync(
-        Guid policyId, Guid transactionId, string? method, decimal? minimumEarnedPremiumPercent, UserAccessScope access)
+        Guid policyId, Guid transactionId, string? method, UserAccessScope access)
     {
         var policy = await Db.Set<Policy>()
             .Include(p => p.Transactions).ThenInclude(t => t.CancellationDetail)
@@ -1361,7 +1361,7 @@ public class PolicyService : IPolicyService
             return Result<ReturnPremiumPreviewDto>.Failure("NOT_FOUND", "Cancellation transaction not found.");
 
         var cancellationDate = transaction.CancellationDetail?.CancellationEffectiveDate ?? transaction.EffectiveDate;
-        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, method, minimumEarnedPremiumPercent);
+        var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, method);
         if (!calculation.IsSuccess)
             return Result<ReturnPremiumPreviewDto>.Failure(calculation.ErrorCode!, calculation.ErrorMessage!);
         var c = calculation.Value!;
@@ -2048,13 +2048,20 @@ public class PolicyService : IPolicyService
     }
 
     private async Task<Result<ReturnPremiumCalculation>> CalculateReturnPremiumAsync(
-        Policy policy, DateOnly cancellationDate, string? method, decimal? minimumEarnedPremiumPercent)
+        Policy policy, DateOnly cancellationDate, string? method)
     {
         var canonical = ReturnPremiumMethods.Normalize(method);
         if (canonical == null)
             return Result<ReturnPremiumCalculation>.Failure("INVALID_RETURN_PREMIUM_METHOD", "Return premium method must be ProRata, ShortRate or Flat.");
-        if (minimumEarnedPremiumPercent is < 0m or > 100m)
-            return Result<ReturnPremiumCalculation>.Failure("INVALID_MINIMUM_EARNED", "Minimum earned premium must be between 0% and 100%.");
+
+        // Minimum earned premium comes from the program / carrier / line-of-business setup,
+        // not from staff at cancellation time.
+        var minimumEarnedPremiumPercent = await Db.Set<ProgramCarrierLineOfBusiness>()
+            .Where(l => l.ProgramCarrier.ProgramConfigurationId == policy.ProgramId
+                && l.ProgramCarrier.CarrierId == policy.CarrierId
+                && l.LineOfBusiness == policy.LineOfBusiness)
+            .Select(l => l.MinimumEarnedPremiumPercent)
+            .FirstOrDefaultAsync();
 
         var layers = await LoadPremiumLayersAsync(policy);
         return Result<ReturnPremiumCalculation>.Success(ReturnPremiumCalculator.Calculate(

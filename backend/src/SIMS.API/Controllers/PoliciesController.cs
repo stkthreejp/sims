@@ -204,9 +204,9 @@ public class PoliciesController : ControllerBase
 
     [HttpGet("{id:guid}/cancellations/{txnId:guid}/return-premium")]
     [Authorize(Policy = AppPermissions.PoliciesCancel)]
-    public async Task<IActionResult> GetReturnPremiumPreview(Guid id, Guid txnId, [FromQuery] string? method, [FromQuery] decimal? minimumEarnedPremiumPercent)
+    public async Task<IActionResult> GetReturnPremiumPreview(Guid id, Guid txnId, [FromQuery] string? method)
     {
-        var result = await _policies.GetReturnPremiumPreviewAsync(id, txnId, method, minimumEarnedPremiumPercent, CurrentAccess);
+        var result = await _policies.GetReturnPremiumPreviewAsync(id, txnId, method, CurrentAccess);
         return result.IsSuccess
             ? Ok(result.Value)
             : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });

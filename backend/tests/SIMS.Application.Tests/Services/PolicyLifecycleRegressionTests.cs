@@ -1077,7 +1077,7 @@ public class PolicyLifecycleRegressionTests
         var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21)); // effective 2026-07-01
 
         var preview = await policyService.GetReturnPremiumPreviewAsync(
-            fixture.Policy.Id, notice.Id, "ShortRate", null, UserAccessScope.All(fixture.UserId));
+            fixture.Policy.Id, notice.Id, "ShortRate", UserAccessScope.All(fixture.UserId));
         Assert.True(preview.IsSuccess, $"{preview.ErrorCode}: {preview.ErrorMessage}");
         Assert.Equal(new DateOnly(2026, 7, 1), preview.Value!.CancellationDate);
 
@@ -1186,6 +1186,45 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION", result.ErrorCode);
         Assert.Equal(PolicyStatus.Cancelled, fixture.Policy.Status);
         Assert.Single(invoicing.BindRequests);
+    }
+
+    [Fact]
+    public async Task CompleteCancellation_AppliesMinimumEarnedFromProgramLineOfBusinessSetup()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var program = new ProgramConfiguration { Name = "Longleaf", Code = "LONGLEAF", IsActive = true };
+        db.Add(program);
+        await db.SaveChangesAsync();
+        fixture.Policy.ProgramId = program.Id;
+        db.Add(new ProgramCarrier
+        {
+            ProgramConfigurationId = program.Id,
+            CarrierId = fixture.Policy.CarrierId,
+            IsActive = true,
+            EffectiveDate = new DateOnly(2026, 1, 1),
+            LinesOfBusiness =
+            {
+                new ProgramCarrierLineOfBusiness
+                {
+                    LineOfBusiness = fixture.Policy.LineOfBusiness,
+                    IsActive = true,
+                    EffectiveDate = new DateOnly(2026, 1, 1),
+                    MinimumEarnedPremiumPercent = 90m,
+                }
+            }
+        });
+        await db.SaveChangesAsync();
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+
+        var preview = await policyService.GetReturnPremiumPreviewAsync(fixture.Policy.Id, notice.Id, "ProRata", UserAccessScope.All(fixture.UserId));
+
+        Assert.True(preview.IsSuccess, $"{preview.ErrorCode}: {preview.ErrorMessage}");
+        Assert.Equal(90m, preview.Value!.MinimumEarnedPremiumPercent);
+        Assert.Equal(Math.Round(preview.Value.WrittenPremium * 0.9m, 0, MidpointRounding.AwayFromZero), preview.Value.EarnedPremium);
+        Assert.Equal(preview.Value.EarnedPremium - preview.Value.WrittenPremium, preview.Value.ReturnPremium);
     }
 
     private static async Task<PolicyTransactionDto> IssueTestCancellationNoticeAsync(PolicyService policyService, PolicyFixture fixture, DateOnly mailingDate)

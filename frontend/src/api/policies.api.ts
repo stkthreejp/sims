@@ -63,7 +63,7 @@ export const policiesApi = {
   issueCancellationNotice: (id: string, data: IssueCancellationNotice) =>
     apiClient.post<PolicyTransaction>(`/policies/${id}/cancellation-notice`, data).then((r) => r.data),
 
-  getReturnPremiumPreview: (id: string, txnId: string, params: { method: string; minimumEarnedPremiumPercent?: number }) =>
+  getReturnPremiumPreview: (id: string, txnId: string, params: { method: string }) =>
     apiClient.get<ReturnPremiumPreview>(`/policies/${id}/cancellations/${txnId}/return-premium`, { params }).then((r) => r.data),
 
   getReinstatementPreview: (id: string, reinstatedDate: string) =>

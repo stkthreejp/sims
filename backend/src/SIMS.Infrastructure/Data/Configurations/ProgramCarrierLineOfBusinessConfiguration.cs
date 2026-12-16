@@ -15,6 +15,7 @@ public class ProgramCarrierLineOfBusinessConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.LondonSectionNumber).HasMaxLength(80);
         builder.Property(x => x.LondonClassOfBusiness).HasMaxLength(160);
         builder.Property(x => x.LondonRiskCode).HasMaxLength(120);
+        builder.Property(x => x.MinimumEarnedPremiumPercent).HasPrecision(5, 2);
         builder.Property(x => x.LondonInsuranceType).HasMaxLength(80);
         builder.Property(x => x.Notes).HasMaxLength(1000);
 

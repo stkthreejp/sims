@@ -2431,15 +2431,13 @@ function CompleteCancellationModal({
   onSave: (data: Omit<CompleteCancellation, 'completedDate'>) => void
 }) {
   const [method, setMethod] = useState<ReturnPremiumMethod>('ProRata')
-  const [minimumEarned, setMinimumEarned] = useState('')
   const [override, setOverride] = useState(false)
   const [overrideAmount, setOverrideAmount] = useState('')
   const [overrideReason, setOverrideReason] = useState('')
   const [notes, setNotes] = useState('')
-  const minimumEarnedPercent = minimumEarned.trim() === '' ? undefined : Number(minimumEarned)
   const { data: preview, isLoading, error } = useQuery({
-    queryKey: ['policies', transaction.policyId, 'cancellations', transaction.id, 'return-premium', method, minimumEarnedPercent],
-    queryFn: () => policiesApi.getReturnPremiumPreview(transaction.policyId, transaction.id, { method, minimumEarnedPremiumPercent: minimumEarnedPercent }),
+    queryKey: ['policies', transaction.policyId, 'cancellations', transaction.id, 'return-premium', method],
+    queryFn: () => policiesApi.getReturnPremiumPreview(transaction.policyId, transaction.id, { method }),
     retry: false,
   })
   // Staff enter the return as a positive amount; the API books it as a negative premium change.
@@ -2455,7 +2453,6 @@ function CompleteCancellationModal({
     if (blockedReason) return
     onSave({
       returnPremiumMethod: method,
-      minimumEarnedPremiumPercent: minimumEarnedPercent,
       returnPremiumOverride: overrideValue,
       overrideReason: override ? overrideReason.trim() : undefined,
       notes: notes.trim() || undefined,
@@ -2472,11 +2469,6 @@ function CompleteCancellationModal({
             ))}
           </select>
         </Field>
-        {method !== 'Flat' && (
-          <Field label="Minimum earned premium % (optional)">
-            <input type="number" min={0} max={100} step="1" value={minimumEarned} onChange={(e) => setMinimumEarned(e.target.value)} className={inputClass} placeholder="e.g. 25" />
-          </Field>
-        )}
         {isLoading && <LoadingSpinner />}
         {error && <p style={{ color: 'var(--bad-fg)' }}>{(error as any)?.response?.data?.errorMessage ?? 'Return premium could not be calculated'}</p>}
         {preview && (
@@ -2487,7 +2479,7 @@ function CompleteCancellationModal({
               <div><span className="font-medium">Written premium (posted invoices):</span> {formatCurrency(preview.writtenPremium)}</div>
               <div><span className="font-medium">Pro-rata unearned:</span> {formatCurrency(preview.proRataUnearnedPremium)}</div>
               {preview.shortRatePenalty > 0 && <div><span className="font-medium">Short-rate penalty:</span> {formatCurrency(preview.shortRatePenalty)}</div>}
-              {preview.minimumEarnedPremium > 0 && <div><span className="font-medium">Minimum earned:</span> {formatCurrency(preview.minimumEarnedPremium)}</div>}
+              {preview.minimumEarnedPremium > 0 && <div><span className="font-medium">Minimum earned ({preview.minimumEarnedPremiumPercent}% per program setup):</span> {formatCurrency(preview.minimumEarnedPremium)}</div>}
               <div><span className="font-medium">Earned premium:</span> {formatCurrency(preview.earnedPremium)}</div>
               <div className="text-[13px]" style={{ color: 'var(--ink)' }}>
                 <span className="font-semibold">Return to book:</span> {formatCurrency(Math.abs(bookedReturn))}
