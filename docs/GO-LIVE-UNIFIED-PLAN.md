@@ -193,9 +193,9 @@ Done: App Insights SDK, deploy.yml backend-build/tests/audit/smoke (2a76e86, 27f
 - [ ] **Xero**: per-journal `Idempotency-Key` + per-transaction posted tracking (double-post on resync — X1 ✓ P1); wire the `pending_journal_syncs` enqueue or delete the worker + fix checklist wording (X2 ✓); **prod-org guard** replacing the deleted QBO-sandbox guard (T4); update `docs/deployment.md` secret table (still documents QBO, omits Xero — X5).
 - [ ] **Config round 2**: malware-provider value whitelist + prod-NoOp acknowledgment (T5); `GraphApi:MailboxAddress` placeholder validation (T2); AllowedHosts documented/normalized (T9); Key Vault failure logging + per-env vault decision before prod stand-up (T1 ✓ P2-until-prod); auth rate limiter per-IP (T6); `System.Net.Http: Warning` + API keys out of query strings (X3 ✓ partial — keys currently in container logs); empty-Gemini-key guard.
 - [ ] Notification double-send: per-send audit saves in TaskNotificationService (X7 — the "worker double-run check").
-- [ ] Backup/rollback rehearsal; Xero production-organisation connection decision; KeyVault managed identity confirmation.
+- [ ] Backup/rollback rehearsal (tooling + runbook added 2026-12-16: `docs/runbooks/BACKUP-AND-ROLLBACK.md`, workflows *Ops - Backup check and restore drill* and *Ops - Roll back staging*; rehearsal run pending); Xero production-organisation connection decision; KeyVault managed identity confirmation.
 - [x] Full manual UAT script — drafted 2026-12-14 as `docs/UAT-SCRIPT.md` (GA DALE GL). Original scope: (submission → quote → bind → issue; endorsement **via the new Issue button**; cancellation (+return premium once WS11 lands); void approval; manager queue; BDX month-end; claims import + loss run).
-- [ ] Burn-in, sign-off.
+- [ ] Burn-in, sign-off. Hourly *Staging burn-in monitor* workflow added 2026-12-16; window = 5 consecutive business days after the rehearsal, no failed health checks, all 5xx/exceptions triaged, no open P0/P1.
 - (P2) Dead/inert surfaces — wire or hide (A5.9): workflow `system_events` seed, `PaymentTermsDays`/`BillingMode` consumption, LegiScan panel + permission, AI-settings unconsumed knobs, `UserDelegation` CRUD.
 
 ### WS9 — Production reporting — ✅ DONE (all six live)
