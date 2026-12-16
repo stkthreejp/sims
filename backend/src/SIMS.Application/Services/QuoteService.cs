@@ -427,6 +427,11 @@ public class QuoteService : IQuoteService
         if (bindPathValidation is not null)
             return Result<QuoteDto>.Failure(bindPathValidation.Value.Code, bindPathValidation.Value.Message);
 
+        // Seed the form list if the Forms tab was never opened, and re-check conditional forms against
+        // the coverages and interests as they stand at bind.
+        var formSelection = (IQuotePolicyFormSelectionService?)_sp.GetService(typeof(IQuotePolicyFormSelectionService));
+        if (formSelection != null)
+            await formSelection.GetOrSeedAsync(quote.Id);
         if (!await HasIncludedPolicyFormsAsync(quote.Id))
             return Result<QuoteDto>.Failure("POLICY_FORMS_REQUIRED", "Select the policy forms for this quote before binding.");
         var clearance = await _clearance.EvaluateSubmissionAsync(quote.SubmissionId, access.UserId);

@@ -269,6 +269,79 @@ public class QuotePolicyFormSelectionServiceTests
         Assert.Equal(expectedForms.OrderBy(n => n).ToArray(), attached);
     }
 
+    [Fact]
+    public async Task GetOrSeedAsync_AddsConditionalFormsTriggeredAfterSeedingAndDropsOnesNoLongerTriggered()
+    {
+        await using var db = CreateDb();
+        var programId = Guid.NewGuid();
+        var carrier = new Carrier { Id = Guid.NewGuid(), Name = "Oden Specialty" };
+        var quote = CreateQuote(carrier, "GA", PolicyLineOfBusiness.GeneralLiability, programId);
+        var gl = new SubmissionGLCoverages { Id = Guid.NewGuid(), SubmissionId = quote.Submission.Id, Submission = quote.Submission };
+        quote.Submission.GLCoverages = gl;
+
+        var decForm = CreateTemplate("CG DS 01 10 01", "GL declarations");
+        var scheduledAi = CreateTemplate("CG 20 10 12 19", "Scheduled AI");
+        var loggingForm = CreateTemplate("SMMLL CG 21 24 01 22", "Logging and lumbering");
+        var namedSchedule = CreateTemplate("NI SCHED 08 12", "Schedule of named insureds");
+        var package = CreatePackage(carrier, PolicyLineOfBusiness.GeneralLiability, "GA", "DALE GL GA", programId, decForm);
+        var order = 2;
+        foreach (var (form, trigger) in new[]
+                 {
+                     (scheduledAi, "{\"path\":\"Submission.ScheduledAdditionalInsuredCount\",\"greaterThan\":0}"),
+                     (loggingForm, "{\"path\":\"Submission.GLLoggingLumberingLimit\",\"greaterThan\":0}"),
+                     (namedSchedule, "{\"path\":\"Submission.NamedInsuredCount\",\"greaterThan\":0}"),
+                 })
+        {
+            package.Forms.Add(new PolicyPackageForm
+            {
+                Id = Guid.NewGuid(),
+                PolicyPackageConfigurationId = package.Id,
+                PolicyPackageConfiguration = package,
+                PolicyFormTemplateId = form.Id,
+                PolicyFormTemplate = form,
+                SequenceOrder = order++,
+                FormType = PolicyFormType.Conditional,
+                TriggerConditionJson = trigger,
+            });
+            db.Add(form);
+        }
+        db.AddRange(carrier, quote.Submission.Insured, quote.Submission, gl, quote, decForm, package);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        // Forms tab opened before any AI, L&L or named insured was entered.
+        var seeded = await service.GetOrSeedAsync(quote.Id);
+        Assert.Equal(new[] { "CG DS 01 10 01" }, seeded.Value!.Select(s => s.FormNumber).ToArray());
+
+        gl.AiIndividualCount = 3;
+        gl.LoggingLumberingLimit = 1_000_000m;
+        db.Add(new SubmissionAdditionalInterest
+        {
+            Id = Guid.NewGuid(),
+            SubmissionId = quote.Submission.Id,
+            LineOfBusiness = PolicyLineOfBusiness.GeneralLiability,
+            Name = "Second Named Insured LLC",
+            NamedInsured = true,
+        });
+        await db.SaveChangesAsync();
+
+        var synced = await service.GetOrSeedAsync(quote.Id);
+        Assert.Equal(
+            new[] { "CG DS 01 10 01", "CG 20 10 12 19", "SMMLL CG 21 24 01 22", "NI SCHED 08 12" },
+            synced.Value!.Select(s => s.FormNumber).ToArray());
+
+        gl.LoggingLumberingLimit = null;
+        await db.SaveChangesAsync();
+        var dropped = await service.GetOrSeedAsync(quote.Id);
+        Assert.DoesNotContain(dropped.Value!, s => s.FormNumber == "SMMLL CG 21 24 01 22");
+
+        quote.Status = QuoteStatus.Bound;
+        gl.LoggingLumberingLimit = 1_000_000m;
+        await db.SaveChangesAsync();
+        var bound = await service.GetOrSeedAsync(quote.Id);
+        Assert.DoesNotContain(bound.Value!, s => s.FormNumber == "SMMLL CG 21 24 01 22");
+    }
+
     private static QuotePolicyFormSelectionService CreateService(PolicyFormsTestDbContext db)
     {
         var provider = new ServiceCollection()

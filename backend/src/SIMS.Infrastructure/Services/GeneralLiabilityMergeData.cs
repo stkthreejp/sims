@@ -45,26 +45,32 @@ public static class GeneralLiabilityMergeData
         values["GL.Terrorism"] = YesNo(gl?.IncludeTria);
 
         values["Insured.FormOfBusiness"] = FormatEntityType(submission.Insured?.EntityType);
-        values["Submission.DescriptionOfOperations"] = submission.DescriptionOfOperations;
+        var activeClasses = submission.GLClassifications.Where(c => !c.IsDeleted).ToList();
+        // Business description falls back to the rated class wording when no operations text was entered.
+        values["Submission.DescriptionOfOperations"] = !string.IsNullOrWhiteSpace(submission.DescriptionOfOperations)
+            ? submission.DescriptionOfOperations
+            : JoinOrNull(activeClasses
+                .Select(c => GlClassCodes.DescriptionOrDefault(c.ClassCode, c.Description))
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Distinct(StringComparer.OrdinalIgnoreCase));
         values["Policy.PreviousPolicyNumber"] = submission.RenewingPolicy?.PolicyNumber;
         values["Program.Umr"] = londonUmr;
 
         var lines = ratingSnapshot?.Lines.Where(l => !l.IsDeleted).ToList() ?? [];
 
-        data.RepeatingValues[ClassificationsBlock] = submission.GLClassifications
-            .Where(c => !c.IsDeleted)
+        data.RepeatingValues[ClassificationsBlock] = activeClasses
             .OrderBy(c => c.LocationNumber)
             .ThenBy(c => c.ClassCode)
             .Select(c => Row(
                 ("LocationNumber", c.LocationNumber),
                 ("ClassCode", c.ClassCode),
-                ("ClassDescription", c.Description),
+                ("ClassDescription", GlClassCodes.DescriptionOrDefault(c.ClassCode, c.Description)),
                 ("PremiumBasis", c.PremiumBasis),
                 ("Exposure", c.Exposure),
                 ("Premium", lines.FirstOrDefault(l => l.ExposureRef == $"GL-{c.LocationNumber:D3}-{c.ClassCode}")?.LinePremium)))
             .ToList();
 
-        data.RepeatingValues[LocationsBlock] = submission.Locations
+        var locationRows = submission.Locations
             .Where(l => !l.IsDeleted)
             .OrderBy(l => l.LocationNumber)
             .Select(l => Row(
@@ -77,6 +83,21 @@ public static class GeneralLiabilityMergeData
                 ("FullAddress", string.Join(", ", new[] { l.Address, l.City, JoinStateZip(l.State, l.ZipCode) }
                     .Where(p => !string.IsNullOrWhiteSpace(p))))))
             .ToList();
+        // No scheduled locations: location 1 is the insured's mailing address, as on a paper application.
+        if (locationRows.Count == 0 && submission.Insured is { } insured && !string.IsNullOrWhiteSpace(insured.AddressLine1))
+        {
+            var street = string.Join(" ", new[] { insured.AddressLine1, insured.AddressLine2 }.Where(p => !string.IsNullOrWhiteSpace(p)));
+            locationRows.Add(Row(
+                ("LocationNumber", 1),
+                ("Address", street),
+                ("City", insured.City),
+                ("State", insured.State),
+                ("ZipCode", insured.ZipCode),
+                ("County", insured.County),
+                ("FullAddress", string.Join(", ", new[] { street, insured.City, JoinStateZip(insured.State, insured.ZipCode) }
+                    .Where(p => !string.IsNullOrWhiteSpace(p))))));
+        }
+        data.RepeatingValues[LocationsBlock] = locationRows;
 
         var endorsementRows = lines
             .Where(l => l.ExposureRef.StartsWith("GL-END-", StringComparison.Ordinal)
@@ -135,6 +156,12 @@ public static class GeneralLiabilityMergeData
         BusinessEntityType.LLC => "LLC",
         _ => type.ToString(),
     };
+
+    private static string? JoinOrNull(IEnumerable<string?> parts)
+    {
+        var joined = string.Join("; ", parts);
+        return joined.Length == 0 ? null : joined;
+    }
 
     private static string? JoinStateZip(string? state, string? zip)
     {

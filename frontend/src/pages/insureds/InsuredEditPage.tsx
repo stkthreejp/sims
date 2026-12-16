@@ -68,7 +68,7 @@ export function InsuredEditPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Entity Type</label>
-            <select {...register('entityType')} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <select {...register('entityType', { setValueAs: (v) => v || undefined })} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="">— Select —</option>
               {(Object.keys(BUSINESS_ENTITY_TYPE_LABELS) as (keyof typeof BUSINESS_ENTITY_TYPE_LABELS)[]).map((k) => (
                 <option key={k} value={k}>{BUSINESS_ENTITY_TYPE_LABELS[k]}</option>
