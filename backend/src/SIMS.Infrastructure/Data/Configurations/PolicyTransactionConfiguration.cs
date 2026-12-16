@@ -24,6 +24,7 @@ public class PolicyTransactionConfiguration : IEntityTypeConfiguration<PolicyTra
         builder.Property(t => t.ExternalReference).HasMaxLength(100);
         builder.Property(t => t.CancellationReason).HasMaxLength(500);
         builder.Property(t => t.CancellationMethod).HasMaxLength(50);
+        builder.Property(t => t.PremiumCalculationMethod).HasMaxLength(30);
         builder.Property(t => t.CancellationComplianceChecklistJson).HasColumnType("text");
         builder.Property(t => t.CancellationLegalRequirementSnapshotJson).HasColumnType("text");
         builder.Property(t => t.EndorsementDescription).HasMaxLength(2000);

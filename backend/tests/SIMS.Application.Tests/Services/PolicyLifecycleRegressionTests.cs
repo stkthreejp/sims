@@ -1035,7 +1035,7 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
-    public async Task IssueEndorsement_RejectsReturnPremiumWithoutIssuing()
+    public async Task IssueEndorsement_IssuesReturnPremiumAsCreditInvoice()
     {
         await using var db = CreateDb();
         var fixture = await SeedBoundPolicyAsync(db);
@@ -1055,15 +1055,128 @@ public class PolicyLifecycleRegressionTests
             new IssueEndorsementDto(),
             UserAccessScope.All(fixture.UserId));
 
-        Assert.False(issueResult.IsSuccess);
-        Assert.Equal("RETURN_PREMIUM_ENDORSEMENT_ACCOUNTING_REQUIRED", issueResult.ErrorCode);
-        Assert.Empty(invoicing.BindRequests);
+        Assert.True(issueResult.IsSuccess, $"{issueResult.ErrorCode}: {issueResult.ErrorMessage}");
+        var request = Assert.Single(invoicing.BindRequests);
+        Assert.Equal(-125m, request.GrossPremium);
+        Assert.Equal(createResult.Value.Id, request.PolicyTransactionId);
         var transaction = await db.Set<PolicyTransaction>().SingleAsync(t => t.Id == createResult.Value.Id);
-        Assert.Equal(PolicyTransactionStatus.Submitted, transaction.Status);
-        Assert.Equal(1000m, await db.Set<Policy>()
+        Assert.Equal(PolicyTransactionStatus.Issued, transaction.Status);
+        Assert.Equal(875m, await db.Set<Policy>()
             .Where(p => p.Id == fixture.Policy.Id)
             .Select(p => p.TotalPremium)
             .SingleAsync());
+    }
+
+    [Fact]
+    public async Task CompleteCancellation_BooksCalculatedReturnPremiumCreditInvoice()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21)); // effective 2026-07-01
+
+        var preview = await policyService.GetReturnPremiumPreviewAsync(
+            fixture.Policy.Id, notice.Id, "ShortRate", null, UserAccessScope.All(fixture.UserId));
+        Assert.True(preview.IsSuccess, $"{preview.ErrorCode}: {preview.ErrorMessage}");
+        Assert.Equal(new DateOnly(2026, 7, 1), preview.Value!.CancellationDate);
+
+        var result = await policyService.CompleteCancellationAsync(
+            fixture.Policy.Id,
+            notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1), ReturnPremiumMethod = "ShortRate" },
+            UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
+        var transaction = await db.Set<PolicyTransaction>().SingleAsync(t => t.Id == notice.Id);
+        var written = fixture.Policy.PremiumAmount - transaction.PremiumChange;
+        Assert.Equal(preview.Value.WrittenPremium, written);
+        Assert.Equal(preview.Value.ReturnPremium, transaction.PremiumChange);
+        Assert.True(transaction.PremiumChange < 0);
+        Assert.Equal("ShortRate", transaction.PremiumCalculationMethod);
+        Assert.NotNull(transaction.PremiumCalculationJson);
+        var request = Assert.Single(invoicing.BindRequests);
+        Assert.Equal(transaction.PremiumChange, request.GrossPremium);
+        Assert.Equal("Cancellation", request.TransactionType);
+        Assert.Equal(transaction.Id, request.PolicyTransactionId);
+        Assert.Equal(transaction.ResultingPolicyVersionId, request.PolicyVersionId);
+    }
+
+    [Fact]
+    public async Task CompleteCancellation_OverrideNeedsReasonAndCannotCharge()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+
+        var noReason = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1), ReturnPremiumOverride = -10m },
+            UserAccessScope.All(fixture.UserId));
+        var charge = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1), ReturnPremiumOverride = 10m, OverrideReason = "x" },
+            UserAccessScope.All(fixture.UserId));
+        var badMethod = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1), ReturnPremiumMethod = "Rule of 78" },
+            UserAccessScope.All(fixture.UserId));
+
+        Assert.Equal("OVERRIDE_REASON_REQUIRED", noReason.ErrorCode);
+        Assert.Equal("INVALID_RETURN_PREMIUM", charge.ErrorCode);
+        Assert.Equal("INVALID_RETURN_PREMIUM_METHOD", badMethod.ErrorCode);
+        Assert.Empty(invoicing.BindRequests);
+        Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
+    }
+
+    [Fact]
+    public async Task CancelThenReinstateOnCancellationDate_NetsToZero()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var originalTotal = fixture.Policy.TotalPremium;
+        var notice = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+        var cancelled = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) },
+            UserAccessScope.All(fixture.UserId));
+        Assert.True(cancelled.IsSuccess, $"{cancelled.ErrorCode}: {cancelled.ErrorMessage}");
+
+        var preview = await policyService.GetReinstatementPreviewAsync(fixture.Policy.Id, new DateOnly(2026, 7, 1), UserAccessScope.All(fixture.UserId));
+        Assert.True(preview.IsSuccess, $"{preview.ErrorCode}: {preview.ErrorMessage}");
+        Assert.Equal(0, preview.Value!.LapseDays);
+
+        var reinstated = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = new DateOnly(2026, 7, 1),
+            Reason = "Payment received",
+        }, UserAccessScope.All(fixture.UserId), [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.True(reinstated.IsSuccess, $"{reinstated.ErrorCode}: {reinstated.ErrorMessage}");
+        Assert.Equal(2, invoicing.BindRequests.Count);
+        Assert.Equal("Cancellation", invoicing.BindRequests[0].TransactionType);
+        Assert.Equal("Reinstatement", invoicing.BindRequests[1].TransactionType);
+        Assert.True(invoicing.BindRequests[0].GrossPremium < 0);
+        Assert.Equal(0m, invoicing.BindRequests.Sum(r => r.GrossPremium));
+        Assert.Equal(preview.Value.ReinstatementPremium, invoicing.BindRequests[1].GrossPremium);
+        Assert.Equal(originalTotal, fixture.Policy.TotalPremium);
+        var reinstatement = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Reinstatement);
+        Assert.Equal("Reinstatement", reinstatement.PremiumCalculationMethod);
+    }
+
+    private static async Task<PolicyTransactionDto> IssueTestCancellationNoticeAsync(PolicyService policyService, PolicyFixture fixture, DateOnly mailingDate)
+    {
+        var notice = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = mailingDate,
+            NoticeRequirementDays = 10,
+            MailingDays = 0,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(notice.IsSuccess, $"{notice.ErrorCode}: {notice.ErrorMessage}");
+        return notice.Value!;
     }
 
     [Fact]
@@ -1878,8 +1991,13 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(PolicyTransactionStatus.Issued, transaction.Status);
         Assert.Equal(new DateOnly(2026, 7, 15), transaction.EffectiveDate);
         Assert.Equal("Payment received", transaction.ReasonText);
-        Assert.Equal(fixture.Policy.TotalPremium, transaction.PremiumBefore);
-        Assert.Equal(0m, transaction.PremiumChange);
+        // Cancelled 2026-07-01 with a calculated pro-rata return; reinstated 14 days later, so the
+        // gap stays uncovered and the re-charge runs from the reinstatement date (WS11).
+        var cancellationTxn = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Cancellation);
+        Assert.True(cancellationTxn.PremiumChange < 0);
+        var expectedCharge = Math.Round(-cancellationTxn.PremiumChange * 170m / 184m, 0, MidpointRounding.AwayFromZero);
+        Assert.Equal(expectedCharge, transaction.PremiumChange);
+        Assert.Equal(transaction.PremiumBefore + expectedCharge, transaction.NewTotalPremium);
         Assert.Equal(fixture.Policy.TotalPremium, transaction.NewTotalPremium);
         var detail = await db.Set<PolicyReinstatementDetail>().SingleAsync(d => d.PolicyTransactionId == transaction.Id);
         Assert.Equal(new DateOnly(2026, 7, 15), detail.ReinstatementEffectiveDate);
@@ -2888,7 +3006,7 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
-    public async Task EndorsementDraft_BlocksReturnPremiumAndRequiresReasonForOverride()
+    public async Task EndorsementDraft_IssuesReturnPremiumAndRequiresReasonForOverride()
     {
         await using var db = CreateDb();
         var (fixture, service, invoicing, draft) = await StartDraftAsync(db, new DateOnly(2026, 7, 2));
@@ -2898,14 +3016,15 @@ public class PolicyLifecycleRegressionTests
         await db.SaveChangesAsync();
         await RateDraftAsync(db, draftQuote.Id, fixture.UserId, 535m);
 
-        var blocked = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
-        Assert.False(blocked.IsSuccess);
-        Assert.Equal("RETURN_PREMIUM_ENDORSEMENT_ACCOUNTING_REQUIRED", blocked.ErrorCode);
-
         var noReason = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto { PremiumChange = 0m }, UserAccessScope.All(fixture.UserId));
         Assert.False(noReason.IsSuccess);
         Assert.Equal("OVERRIDE_REASON_REQUIRED", noReason.ErrorCode);
         Assert.Empty(invoicing.BindRequests);
+
+        var issued = await service.IssueEndorsementAsync(fixture.Policy.Id, draft.Id, new IssueEndorsementDto(), UserAccessScope.All(fixture.UserId));
+        Assert.True(issued.IsSuccess, $"{issued.ErrorCode}: {issued.ErrorMessage}");
+        Assert.True(issued.Value!.PremiumChange < 0);
+        Assert.Equal(issued.Value.PremiumChange, Assert.Single(invoicing.BindRequests).GrossPremium);
     }
 
     [Fact]

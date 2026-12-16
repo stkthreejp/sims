@@ -7076,6 +7076,13 @@ namespace SIMS.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<string>("PremiumCalculationJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PremiumCalculationMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<decimal>("PremiumChange")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");

@@ -202,6 +202,26 @@ public class PoliciesController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
     }
 
+    [HttpGet("{id:guid}/cancellations/{txnId:guid}/return-premium")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> GetReturnPremiumPreview(Guid id, Guid txnId, [FromQuery] string? method, [FromQuery] decimal? minimumEarnedPremiumPercent)
+    {
+        var result = await _policies.GetReturnPremiumPreviewAsync(id, txnId, method, minimumEarnedPremiumPercent, CurrentAccess);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
+    [HttpGet("{id:guid}/reinstatement-preview")]
+    [Authorize(Policy = AppPermissions.PoliciesCancel)]
+    public async Task<IActionResult> GetReinstatementPreview(Guid id, [FromQuery] DateOnly reinstatedDate)
+    {
+        var result = await _policies.GetReinstatementPreviewAsync(id, reinstatedDate, CurrentAccess);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : result.ErrorCode == "NOT_FOUND" ? NotFound(new { result.ErrorCode, result.ErrorMessage }) : BadRequest(new { result.ErrorCode, result.ErrorMessage });
+    }
+
     [HttpPost("{id:guid}/cancellations/{txnId:guid}/complete")]
     [Authorize(Policy = AppPermissions.PoliciesCancel)]
     public async Task<IActionResult> CompleteCancellation(Guid id, Guid txnId, [FromBody] CompleteCancellationDto dto)

@@ -18,7 +18,9 @@ public record CreateInvoiceRequest(
     int VehicleCount = 1,
     Guid? PolicyTransactionId = null,
     Guid? PolicyVersionId = null,
-    Guid? ProgramConfigurationId = null
+    Guid? ProgramConfigurationId = null,
+    string TransactionType = "NewBusiness",
+    bool IsFlatCancellation = false
 );
 
 public record InvoiceSummaryDto(

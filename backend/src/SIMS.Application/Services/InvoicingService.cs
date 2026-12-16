@@ -32,6 +32,8 @@ public class InvoicingService : IInvoicingService
             req.CarrierId,
             req.CompanyId, req.ProducerId, req.LineOfBusiness,
             req.City, req.LicenseType, req.LocationCount, req.VehicleCount,
+            TransactionType: string.IsNullOrWhiteSpace(req.TransactionType) ? "NewBusiness" : req.TransactionType,
+            IsFlatCancellation: req.IsFlatCancellation,
             ProgramConfigurationId: req.ProgramConfigurationId);
 
         var calcResult = await _feeCalc.CalculateAsync(ctx, ct);
@@ -99,7 +101,10 @@ public class InvoicingService : IInvoicingService
 
         var invoiceDate = DateOnly.FromDateTime(DateTime.UtcNow);
         var seq = await NextSequenceValueAsync(db, "invoice_number_seq", ct);
-        var invoiceNumber = $"INV-{invoiceDate.Year}-{seq:D5}";
+        // Return premium posts as a credit note (WS11): same sequence, CR- prefix.
+        var invoiceNumber = req.GrossPremium < 0
+            ? $"CR-{invoiceDate.Year}-{seq:D5}"
+            : $"INV-{invoiceDate.Year}-{seq:D5}";
 
         var totalFees = calcResult.Lines.Sum(l => l.Amount);
         var totalAmount = req.GrossPremium + totalFees;
@@ -147,8 +152,10 @@ public class InvoicingService : IInvoicingService
         invoice.LedgerTransactionId = txnId;
         await db.SaveChangesAsync(ct);
 
-        // Carrier payable is net of total carrier commission (SMM retains commission before remitting)
-        if (invoice.GrossPremium > 0)
+        // Carrier payable is net of total carrier commission (SMM retains commission before remitting).
+        // A return premium books a negative payable: a debit against the carrier that nets
+        // off the next remittance, with the commission charged back at the rate it was paid.
+        if (invoice.GrossPremium != 0)
         {
             db.Set<Payable>().Add(new Payable
             {
@@ -169,7 +176,7 @@ public class InvoicingService : IInvoicingService
         }
 
         var payableFeeLines = invoice.Lines
-            .Where(l => l.Amount > 0 && l.PayableRouting is "Company" or "Entity")
+            .Where(l => l.Amount != 0 && l.PayableRouting is "Company" or "Entity")
             .ToList();
         if (payableFeeLines.Count > 0)
         {
