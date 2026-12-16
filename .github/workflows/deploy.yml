@@ -109,18 +109,21 @@ jobs:
             --source mcr.microsoft.com/dotnet/sdk:8.0 \
             --image dotnet/sdk:8.0 \
             --force
-          # Frontend bases too: Docker Hub rate-limits anonymous pulls from shared
-          # runner IPs (429 on 2026-12-16), and ACR imports run from Azure.
-          az acr import \
-            --name ${{ secrets.ACR_NAME }} \
-            --source docker.io/library/node:20-alpine \
-            --image library/node:20-alpine \
-            --force
-          az acr import \
-            --name ${{ secrets.ACR_NAME }} \
-            --source docker.io/library/nginx:alpine \
-            --image library/nginx:alpine \
-            --force
+          # Frontend bases come from Amazon's public mirror of the Docker official images:
+          # Docker Hub rate-limits anonymous pulls, from runners and from ACR import alike
+          # (429s on 2026-12-16). If the import fails but ACR already holds a copy, use it.
+          for img in node:20-alpine nginx:alpine; do
+            if ! az acr import \
+                --name ${{ secrets.ACR_NAME }} \
+                --source public.ecr.aws/docker/library/$img \
+                --image library/$img \
+                --force; then
+              repo=library/${img%%:*}; tag=${img##*:}
+              az acr repository show-tags --name ${{ secrets.ACR_NAME }} --repository $repo -o tsv | grep -qx "$tag" \
+                || { echo "::error::could not mirror $img and no cached copy in ACR"; exit 1; }
+              echo "::warning::mirror of $img failed; using the copy already in ACR"
+            fi
+          done
 
       - name: Build and push API image
         run: |
