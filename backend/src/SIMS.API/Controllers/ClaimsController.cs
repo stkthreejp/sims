@@ -79,7 +79,7 @@ public class ClaimsController : ControllerBase
         [FromQuery] DateOnly? asOfDate = null,
         CancellationToken ct = default)
     {
-        var date = asOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = asOfDate ?? BusinessToday();
         var result = await _service.GetLossRunAsync(insuredId, policyId, date, CurrentAccess, ct);
         if (result.IsSuccess) return Ok(result.Value);
         return result.ErrorCode == BusinessDataAccess.AccessDeniedCode
@@ -99,7 +99,7 @@ public class ClaimsController : ControllerBase
         [FromQuery] Guid? templateId = null,
         CancellationToken ct = default)
     {
-        var date = asOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = asOfDate ?? BusinessToday();
         var result = await _service.GetLossRunAsync(null, policyId, date, CurrentAccess, ct);
         if (!result.IsSuccess)
             return result.ErrorCode == BusinessDataAccess.AccessDeniedCode
@@ -120,7 +120,7 @@ public class ClaimsController : ControllerBase
         [FromQuery] DateOnly? asOfDate = null,
         CancellationToken ct = default)
     {
-        var date = asOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = asOfDate ?? BusinessToday();
         var result = await _service.GetLossRunAsync(insuredId, policyId, date, CurrentAccess, ct);
         if (!result.IsSuccess)
             return result.ErrorCode == BusinessDataAccess.AccessDeniedCode
@@ -172,5 +172,16 @@ public class ClaimsController : ControllerBase
         if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
             return $"\"{value.Replace("\"", "\"\"")}\"";
         return value;
+    }
+
+    // Loss runs are "as of" the business day in Eastern time; UTC rolls over to tomorrow in the evening.
+    private static DateOnly BusinessToday()
+    {
+        foreach (var tzId in new[] { "America/New_York", "Eastern Standard Time" })
+        {
+            try { return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, tzId)); }
+            catch (TimeZoneNotFoundException) { }
+        }
+        return DateOnly.FromDateTime(DateTime.UtcNow);
     }
 }

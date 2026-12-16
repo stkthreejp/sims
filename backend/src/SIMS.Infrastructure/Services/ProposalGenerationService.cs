@@ -307,7 +307,9 @@ public class ProposalGenerationService : IProposalGenerationService
             EntityType = OutboundCommunicationEntityType.Quote,
             EntityId = quoteId,
             ToAddress = recipientEmail.Trim(),
-            ToName = quote.Submission.Agent?.Name ?? quote.Submission.Insured.DisplayName,
+            ToName = !string.IsNullOrWhiteSpace(quote.Submission.Agent?.Email)
+                ? quote.Submission.Agent!.Name
+                : quote.Submission.Insured.DisplayName,
             FromAddress = fromAddress.Trim(),
             FromName = quote.Submission.Underwriter.FullName,
             SenderType = OutboundCommunicationSenderType.CurrentUser,

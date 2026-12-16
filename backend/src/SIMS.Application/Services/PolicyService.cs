@@ -973,6 +973,7 @@ public class PolicyService : IPolicyService
         var renewalDto = new QuoteCreateDto
         {
             SubmissionId = policy.SubmissionId,
+            ProgramId = source?.ProgramId ?? policy.ProgramId,
             CarrierId = policy.CarrierId,
             LineOfBusiness = policy.LineOfBusiness,
             EffectiveDate = policy.ExpirationDate,
