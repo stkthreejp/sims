@@ -97,7 +97,7 @@ jobs:
       - name: Log in to ACR
         run: az acr login --name ${{ secrets.ACR_NAME }}
 
-      - name: Mirror .NET base images to ACR
+      - name: Mirror base images to ACR
         run: |
           az acr import \
             --name ${{ secrets.ACR_NAME }} \
@@ -108,6 +108,18 @@ jobs:
             --name ${{ secrets.ACR_NAME }} \
             --source mcr.microsoft.com/dotnet/sdk:8.0 \
             --image dotnet/sdk:8.0 \
+            --force
+          # Frontend bases too: Docker Hub rate-limits anonymous pulls from shared
+          # runner IPs (429 on 2026-12-16), and ACR imports run from Azure.
+          az acr import \
+            --name ${{ secrets.ACR_NAME }} \
+            --source docker.io/library/node:20-alpine \
+            --image library/node:20-alpine \
+            --force
+          az acr import \
+            --name ${{ secrets.ACR_NAME }} \
+            --source docker.io/library/nginx:alpine \
+            --image library/nginx:alpine \
             --force
 
       - name: Build and push API image
@@ -126,6 +138,8 @@ jobs:
       - name: Build and push Frontend image
         run: |
           docker build \
+            --build-arg NODE_IMAGE=${{ env.ACR_LOGIN_SERVER }}/library/node:20-alpine \
+            --build-arg NGINX_IMAGE=${{ env.ACR_LOGIN_SERVER }}/library/nginx:alpine \
             --build-arg BUILD_SHA=${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-frontend:${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/sims-frontend:latest \

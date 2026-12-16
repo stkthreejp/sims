@@ -1,11 +1,14 @@
-FROM node:20-alpine AS build
+ARG NODE_IMAGE=node:20-alpine
+ARG NGINX_IMAGE=nginx:alpine
+
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:alpine AS final
+FROM ${NGINX_IMAGE} AS final
 ARG BUILD_SHA=unknown
 RUN apk add --no-cache gettext
 COPY --from=build /app/dist /usr/share/nginx/html
