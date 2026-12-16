@@ -28,6 +28,8 @@ FROM build AS publish
 RUN dotnet publish "SIMS.API.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
+ARG BUILD_SHA=unknown
+ENV BUILD_SHA=$BUILD_SHA
 WORKDIR /app
 COPY --from=publish /app/publish .
 ENTRYPOINT ["dotnet", "SIMS.API.dll"]

@@ -39,18 +39,18 @@ jobs:
           FE_HOST=$(az webapp list --query "[?name=='sims-frontend-test'].defaultHostName | [0]" -o tsv)
           echo "RG=$(az webapp list --query "[?name=='sims-api-test'].resourceGroup | [0]" -o tsv)" >> $GITHUB_ENV
           FAIL=0
-          echo "## Health ($(date -u +%FT%TZ))" >> $GITHUB_STEP_SUMMARY
+          echo "## Health ($(date -u +%FT%TZ))" | tee -a $GITHUB_STEP_SUMMARY
           for url in "https://$API_HOST/health/live" "https://$API_HOST/health/ready" "https://$FE_HOST/"; do
             ok=0
             for i in 1 2 3; do
-              r=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 30 "$url" || echo "000 0")
+              r=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 30 "$url" || true)
               code=${r%% *}; t=${r##* }
               if [ "$code" = "200" ] || [ "$code" = "304" ]; then ok=1; break; fi
               sleep 20
             done
             label=$(echo "$url" | sed -E 's#https://[^/]+##; s#^$#/#')
             [ "$url" = "https://$FE_HOST/" ] && label="frontend /" || label="api $label"
-            echo "- $label: HTTP $code in ${t}s (attempt $i)" >> $GITHUB_STEP_SUMMARY
+            echo "- $label: HTTP $code in ${t}s (attempt $i)" | tee -a $GITHUB_STEP_SUMMARY
             [ $ok = 1 ] || FAIL=1
           done
           [ $FAIL = 0 ] || { echo "::error::Health check failed"; exit 1; }
@@ -69,12 +69,12 @@ jobs:
           {
             echo "## App Insights, last ${HOURS}h"
             echo "- Requests: $TOTAL, 5xx: $F5, p95: ${P95} ms, exceptions: $E"
-          } >> $GITHUB_STEP_SUMMARY
+          } | tee -a $GITHUB_STEP_SUMMARY
           if [ "$F5" != "0" ] || [ "$E" != "0" ]; then
-            echo "### Failing routes" >> $GITHUB_STEP_SUMMARY
+            echo "### Failing routes" | tee -a $GITHUB_STEP_SUMMARY
             az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
               "union (requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | project name), (exceptions | where timestamp > ago(${HOURS}h) | project name=strcat('exception: ', type)) | summarize n=count() by name | top 10 by n" \
-              | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' >> $GITHUB_STEP_SUMMARY
+              | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' | tee -a $GITHUB_STEP_SUMMARY
             echo "::error::5xx responses or exceptions in the window"
             exit 1
           fi

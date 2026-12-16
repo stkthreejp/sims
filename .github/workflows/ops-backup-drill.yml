@@ -75,8 +75,7 @@ jobs:
               n=$(az acr repository show-tags --name ${{ secrets.ACR_NAME }} --repository $repo -o tsv | grep -cE '^[0-9a-f]{40}$')
               echo "- $repo: $n SHA-tagged images kept"
             done
-          } >> $GITHUB_STEP_SUMMARY
-          cat $GITHUB_STEP_SUMMARY
+          } | tee -a $GITHUB_STEP_SUMMARY
 
       - name: Restore to scratch server
         if: ${{ inputs.mode == 'restore-drill' }}
@@ -140,13 +139,13 @@ jobs:
             echo "- Tables: $TABLES"
             echo "- Latest EF migration in restored DB: \`$MIG\`"
             echo "- Latest migration in repo: \`$(ls backend/src/SIMS.Infrastructure/Migrations 2>/dev/null | grep -E '^[0-9]{14}_.*\.cs$' | grep -v Designer | sort | tail -1 | sed 's/\.cs$//')\`"
-          } >> $GITHUB_STEP_SUMMARY
+          } | tee -a $GITHUB_STEP_SUMMARY
           FAIL=0
           for t in insureds policies quotes invoices carriers agents users; do
             EXISTS=$(q "select to_regclass('public.$t') is not null")
-            if [ "$EXISTS" != "t" ]; then echo "- $t: (table not found)" >> $GITHUB_STEP_SUMMARY; continue; fi
+            if [ "$EXISTS" != "t" ]; then echo "- $t: (table not found)" | tee -a $GITHUB_STEP_SUMMARY; continue; fi
             HAS=$(q "select exists(select 1 from public.$t)")
-            if [ "$HAS" = "t" ]; then echo "- $t: has rows" >> $GITHUB_STEP_SUMMARY; else echo "- $t: EMPTY" >> $GITHUB_STEP_SUMMARY; FAIL=1; fi
+            if [ "$HAS" = "t" ]; then echo "- $t: has rows" | tee -a $GITHUB_STEP_SUMMARY; else echo "- $t: EMPTY" | tee -a $GITHUB_STEP_SUMMARY; FAIL=1; fi
           done
           [ $FAIL = 0 ] || { echo "::error::A core table is empty in the restored copy"; exit 1; }
 
