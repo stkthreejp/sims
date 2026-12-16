@@ -21,10 +21,12 @@ public class QuotesController : ControllerBase
     private readonly IAutoSafetyReportService _autoSafetyReport;
     private readonly IQuotePolicyFormSelectionService _quotePolicyForms;
     private readonly IAuthorityApprovalService _authorityApproval;
+    private readonly IBinderCapacityService _binderCapacity;
 
     public QuotesController(IQuoteService quoteService, IRatingEngineService ratingEngine,
         IShadowRatingService shadowRating, IFmcsaSafetyService fmcsaSafety, IAutoSafetyReportService autoSafetyReport,
-        IQuotePolicyFormSelectionService quotePolicyForms, IAuthorityApprovalService authorityApproval)
+        IQuotePolicyFormSelectionService quotePolicyForms, IAuthorityApprovalService authorityApproval,
+        IBinderCapacityService binderCapacity)
     {
         _quoteService = quoteService;
         _ratingEngine = ratingEngine;
@@ -33,6 +35,7 @@ public class QuotesController : ControllerBase
         _autoSafetyReport = autoSafetyReport;
         _quotePolicyForms = quotePolicyForms;
         _authorityApproval = authorityApproval;
+        _binderCapacity = binderCapacity;
     }
 
     private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -167,10 +170,29 @@ public class QuotesController : ControllerBase
 
     [HttpPost("{id:guid}/bind")]
     [Authorize(Policy = AppPermissions.PoliciesBind)]
-    public async Task<IActionResult> Bind(Guid id, [FromBody] QuoteBindDto dto)
+    public async Task<IActionResult> Bind(Guid id, [FromBody] QuoteBindDto dto, CancellationToken ct)
     {
+        // Binding-authority capacity (WS15): over the referral threshold the bind needs authority approval.
+        var visible = await _quoteService.GetByIdAsync(id, CurrentAccess);
+        if (!visible.IsSuccess)
+            return visible.ToHttpResult(this);
+        var capacity = await _binderCapacity.EnsureBindCapacityAsync(id, dto.EffectiveDate, User.PermissionNames(), CurrentUserId, ct);
+        if (!capacity.IsSuccess)
+            return capacity.ToHttpResult(this);
+
         var result = await _quoteService.BindAsync(id, dto, CurrentAccess);
         return result.ToHttpResult(this);
+    }
+
+    /// <summary>What binding this quote would do to binder capacity (WS15), for the bind dialog.</summary>
+    [HttpGet("{id:guid}/binder-capacity")]
+    public async Task<IActionResult> BinderCapacity(Guid id, [FromQuery] DateOnly? effectiveDate, CancellationToken ct)
+    {
+        var visible = await _quoteService.GetByIdAsync(id, CurrentAccess);
+        if (!visible.IsSuccess)
+            return visible.ToHttpResult(this);
+        var asOf = effectiveDate ?? visible.Value!.EffectiveDate;
+        return (await _binderCapacity.CheckQuoteAsync(id, asOf, ct)).ToHttpResult(this);
     }
 
     [HttpPost("{id:guid}/commission-override")]

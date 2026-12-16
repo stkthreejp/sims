@@ -240,10 +240,10 @@ Unchanged items (fail-closed SL tax with `SlHomeState`; SL document merge; dilig
 
 ### WS15 — Binding-authority capacity controls (NEW 2026-07-04, Gate B)
 Nothing in SIMS tracks written premium against binder authority (M2). Lloyd's binders carry section premium-income limits, per-state/class restrictions, and max line sizes — breaching them is a breach of authority and today would be invisible.
-- [ ] Capacity config on ProgramCarrier/section (aggregate premium per LOB, optional per-state caps, max line per risk) — populate from the DALE and Beazley binder schedules.
-- [ ] Accumulate posted invoice premium (net of returns post-WS11) against the aggregate; bind-time warn (~85%) and block/refer-to-authority-queue (100%); utilization report.
-- [ ] **Interim before first live bind**: written-premium report monitored against the binder schedule + documented SOP.
-- Open: thresholds, gross vs net basis, exact binder terms (§5 Q-list).
+- [x] Capacity config per binder section (program › carrier › LOB, optional per-state cap, binder period, premium limit, gross or net-of-commission basis, warn/refer thresholds) — `binder_capacity_limits`, Admin › Programs & UW › Binder Capacity. **Still to do: enter the DALE and Beazley figures from the binder schedules (config only; never in code).** Max line per risk not built (follow-up).
+- [x] Accumulate posted invoice premium (net of WS11 return premium, voids excluded) by policy inception within the binder period; bind dialog warns at the warn threshold (default 85%); over the refer threshold (default 100%) the bind goes to the authority approval queue (`BINDER_CAPACITY_EXCEEDED`; `underwriting.authority.approve` passes); utilization on the admin page and `GET /api/v1/reports/operations/binder-capacity`.
+- [ ] **Interim before first live bind**: limits entered + SOP in `docs/BINDER-CAPACITY-SOP.md` followed.
+- Open: thresholds and basis now configurable per limit (defaults 85% / 100% / gross); confirm exact binder terms (§5 Q-list).
 
 ### WS14 — Post-launch backlog (P2)
 Prior list unchanged (PFC workflows, renewal worker, FNOL, treaty model pre-Brace, retention SOP, agent statements, installments). **Additions (2026-07-04):** Binder (binding-authority period) entity (F2 end-state/PD14); premium-audit provisions for payroll-rated GL (Q11 — decide before first expiries; policy wording flag earlier); mid-term BOR/producer-of-record change (M8 — stamp AgentId on invoices when built); per-policy UW-file export for coverholder audits (M9); inspections/loss-control decision (Q12, interim = PostBind checklist items); per-environment Key Vault before prod.
