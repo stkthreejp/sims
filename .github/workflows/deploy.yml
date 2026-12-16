@@ -109,20 +109,26 @@ jobs:
             --source mcr.microsoft.com/dotnet/sdk:8.0 \
             --image dotnet/sdk:8.0 \
             --force
-          # Frontend bases come from Amazon's public mirror of the Docker official images:
-          # Docker Hub rate-limits anonymous pulls, from runners and from ACR import alike
-          # (429s on 2026-12-16). If the import fails but ACR already holds a copy, use it.
+          # Frontend bases: copied into ACR once and reused, so deploys don't depend on
+          # public registries. On 2026-12-16 Docker Hub (runner pulls and ACR import) and
+          # public.ecr.aws (ACR import) all answered 429. To refresh a base image, delete
+          # its tag in ACR and the next deploy copies it again.
+          ACR_HOST=$(az acr show --name ${{ secrets.ACR_NAME }} --query loginServer -o tsv)
           for img in node:20-alpine nginx:alpine; do
-            if ! az acr import \
-                --name ${{ secrets.ACR_NAME }} \
-                --source public.ecr.aws/docker/library/$img \
-                --image library/$img \
-                --force; then
-              repo=library/${img%%:*}; tag=${img##*:}
-              az acr repository show-tags --name ${{ secrets.ACR_NAME }} --repository $repo -o tsv | grep -qx "$tag" \
-                || { echo "::error::could not mirror $img and no cached copy in ACR"; exit 1; }
-              echo "::warning::mirror of $img failed; using the copy already in ACR"
+            repo=library/${img%%:*}; tag=${img##*:}
+            if az acr repository show-tags --name ${{ secrets.ACR_NAME }} --repository $repo -o tsv 2>/dev/null | grep -qx "$tag"; then
+              echo "$img already in ACR"; continue
             fi
+            ok=0
+            for attempt in 1 2 3; do
+              for src in public.ecr.aws/docker/library/$img mirror.gcr.io/library/$img docker.io/library/$img; do
+                if docker pull -q "$src"; then
+                  docker tag "$src" "$ACR_HOST/$repo:$tag" && docker push -q "$ACR_HOST/$repo:$tag" && ok=1 && break 2
+                fi
+              done
+              sleep $((attempt * 30))
+            done
+            [ $ok = 1 ] || { echo "::error::could not copy $img into ACR from any public registry"; exit 1; }
           done
 
       - name: Build and push API image
