@@ -50,6 +50,7 @@ in that hour.
 - Window: starts after the rehearsal; **5 consecutive business days**.
 - Pass: no failed health checks, every 5xx/exception triaged, and no open P0/P1 at the end.
 - A new P0/P1 (or an unexplained outage) restarts the window once it is fixed.
+- Triaged, non-blocking exceptions go in `KNOWN_PROBLEMS` in the workflow, each with a reason. They are still listed but don't turn the run red. As of 2026-12-16 the only entry is the XeroTokenService client-credentials failure, because Xero isn't connected on staging.
 - Turn the scheduled workflow off after Gate A sign-off (Actions → workflow → Disable).
 
 ## Not covered on staging (do before production)
@@ -65,4 +66,6 @@ be set when the server is created), and repeat this rehearsal on the production 
 - **Restore drill: passed** (run 49885514974). Point-in-time restore to a scratch server took **6–7 min**. The copy connected, its EF migration matched the repo, core tables had rows, and the server was deleted afterwards. Earlier attempts failed on Azure `SkuNotAvailable` (no Burstable capacity in a zone, 3 of 5 tries), so the drill now retries across zones. Plan for that during a real restore: try another zone, or temporarily pick a non-Burstable SKU. The deploy principal also can't read Key Vault, so the drill sets a one-off password on the scratch server only.
 - **Rollback: passed** (run 49889046636). The rollback went from `97ad8f2` to `8bd21cd`, a code-only change. The schema guard passed, and the API was healthy again about 7 min after the deploy started, with roughly 1 min of failed health checks.
 - **Roll forward:** run 49890704270 went back to `97ad8f2`. It reported healthy after 1 min, which exposed a gap: the health checks can't tell the old container from the new one. Fixed by the build stamp (`/health/version`, frontend `/version.txt`). Deploy and rollback now wait for the stamp to match.
+- **Build stamp check (2026-12-16, deploy of `1e8b7bd`):** the frontend served the new build at once, but the API took about 3 more minutes after health went green. That confirms the old container answers health checks during a swap.
+- **Burn-in first look (2026-12-16):** health was green. Over 4 hours there were 33 requests, 0 5xx responses and one exception (XeroTokenService client credentials, a background worker, triaged as known). p95 was 9.9 s, probably cold starts after the deploys; watch it.
 - **Follow-ups:** grant the deploy principal Reader on `smmimsdocuments` (or check blob protection in the portal). Repeat the roll-forward once stamped images exist.

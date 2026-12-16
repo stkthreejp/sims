@@ -26,6 +26,11 @@ jobs:
     env:
       HOURS: ${{ inputs.hours || '1' }}
       AI_APP: sims-api-test-ai
+      # Triaged, non-blocking exceptions (problemId substrings, '|'-separated). They are
+      # still listed, but don't fail the run. Keep each with a reason:
+      #   XeroTokenService client-credentials: Xero isn't connected on staging (open
+      #   decision on which Xero org test uses; WS8). Background retry worker only.
+      KNOWN_PROBLEMS: 'XeroTokenService+<RequestClientCredentialsTokenAsync>'
     steps:
       - name: Log in to Azure
         uses: azure/login@v2
@@ -65,16 +70,25 @@ jobs:
           TOTAL=$(echo "$R" | jq -r '.tables[0].rows[0][0]')
           F5=$(echo "$R" | jq -r '.tables[0].rows[0][1]')
           P95=$(echo "$R" | jq -r '.tables[0].rows[0][2]')
-          E=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --analytics-query "exceptions | where timestamp > ago(${HOURS}h) | count" -o json | jq -r '.tables[0].rows[0][0]')
+          EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
+            "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count() by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name)")
+          E=$(echo "$EXC" | jq '[.tables[0].rows[][2]] | add // 0')
+          NEW=$(echo "$EXC" | jq --arg k "$KNOWN_PROBLEMS" '[.tables[0].rows[] | . as $r | select(([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) | not) | $r[2]] | add // 0')
           {
             echo "## App Insights, last ${HOURS}h"
-            echo "- Requests: $TOTAL, 5xx: $F5, p95: ${P95} ms, exceptions: $E"
+            echo "- Requests: $TOTAL, 5xx: $F5, p95: ${P95} ms, exceptions: $E (untriaged: $NEW)"
           } | tee -a $GITHUB_STEP_SUMMARY
-          if [ "$F5" != "0" ] || [ "$E" != "0" ]; then
-            echo "### Failing routes" | tee -a $GITHUB_STEP_SUMMARY
+          if [ "$E" != "0" ]; then
+            echo "### Exceptions" | tee -a $GITHUB_STEP_SUMMARY
+            echo "$EXC" | jq -r --arg k "$KNOWN_PROBLEMS" '.tables[0].rows[] | . as $r | ([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) as $known | "- \($r[0]) during \($r[1]): \($r[2])\(if $known then " (known)" else "" end)"' | tee -a $GITHUB_STEP_SUMMARY
+          fi
+          if [ "$F5" != "0" ]; then
+            echo "### 5xx routes" | tee -a $GITHUB_STEP_SUMMARY
             az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
-              "union (requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | project name), (exceptions | where timestamp > ago(${HOURS}h) | project name=strcat('exception: ', problemId, ' during ', iff(isempty(operation_Name), 'background/startup', operation_Name))) | summarize n=count() by name | top 10 by n" \
+              "requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | summarize n=count() by name | top 10 by n" \
               | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' | tee -a $GITHUB_STEP_SUMMARY
-            echo "::error::5xx responses or exceptions in the window"
+          fi
+          if [ "$F5" != "0" ] || [ "$NEW" != "0" ]; then
+            echo "::error::5xx responses or untriaged exceptions in the window"
             exit 1
           fi
