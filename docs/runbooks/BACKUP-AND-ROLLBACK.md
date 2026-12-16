@@ -56,3 +56,13 @@ in that hour.
 
 Raise backup retention to 35 days, enable HA, decide geo-redundant backup (it can only
 be set when the server is created), and repeat this rehearsal on the production stack.
+
+## Rehearsal log
+
+### 2026-12-16 (staging)
+
+- **Backup check:** Postgres `sims` Standard_B1ms in East US 2 zone 1. Retention is 7 days, geo-redundant backup is off, HA is off, and the earliest restore point is 2026-12-10. The deploy principal **can't see** storage account `smmimsdocuments`, so blob soft delete and versioning are unverified. ACR holds about 550 API and 480 frontend SHA-tagged images.
+- **Restore drill: passed** (run 49885514974). Point-in-time restore to a scratch server took **6–7 min**. The copy connected, its EF migration matched the repo, core tables had rows, and the server was deleted afterwards. Earlier attempts failed on Azure `SkuNotAvailable` (no Burstable capacity in a zone, 3 of 5 tries), so the drill now retries across zones. Plan for that during a real restore: try another zone, or temporarily pick a non-Burstable SKU. The deploy principal also can't read Key Vault, so the drill sets a one-off password on the scratch server only.
+- **Rollback: passed** (run 49889046636). The rollback went from `97ad8f2` to `8bd21cd`, a code-only change. The schema guard passed, and the API was healthy again about 7 min after the deploy started, with roughly 1 min of failed health checks.
+- **Roll forward:** run 49890704270 went back to `97ad8f2`. It reported healthy after 1 min, which exposed a gap: the health checks can't tell the old container from the new one. Fixed by the build stamp (`/health/version`, frontend `/version.txt`). Deploy and rollback now wait for the stamp to match.
+- **Follow-ups:** grant the deploy principal Reader on `smmimsdocuments` (or check blob protection in the portal). Repeat the roll-forward once stamped images exist.

@@ -106,7 +106,7 @@ jobs:
           check() {
             local host=$1 path=$2 tries=$3
             for i in $(seq 1 $tries); do
-              s=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "https://$host$path" || echo 000)
+              s=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "https://$host$path" || true)
               echo "$host$path attempt $i: HTTP $s"
               if [ "$s" = "200" ] || [ "$s" = "304" ]; then return 0; fi
               sleep 15
@@ -117,8 +117,24 @@ jobs:
           FE_HOST=$(az webapp list --query "[?name=='sims-frontend-test'].defaultHostName | [0]" -o tsv)
           check "$API_HOST" /health/ready 20 || { echo "::error::API not healthy"; exit 1; }
           check "$FE_HOST" / 16 || { echo "::error::Frontend not reachable"; exit 1; }
+          # Health can be answered by the old container while the new one starts, so wait
+          # for the build stamp. Images built before the stamp existed can't be checked.
+          SERVED=no
+          for i in $(seq 1 24); do
+            api=$(curl -s --max-time 20 "https://$API_HOST/health/version" | jq -r '.sha // empty' 2>/dev/null || true)
+            fe=$(curl -s --max-time 20 "https://$FE_HOST/version.txt?t=$(date +%s)" | tr -d '[:space:]' || true)
+            echo "Build stamp attempt $i: api=${api:-none} frontend=${fe:-none}"
+            if [ "$api" = "$TARGET_FULL" ] && [ "$fe" = "$TARGET_FULL" ]; then SERVED=yes; break; fi
+            if [ -z "$api" ] && [ $i -ge 8 ]; then SERVED=unstamped; break; fi
+            sleep 15
+          done
+          case $SERVED in
+            yes) echo "- Build stamp confirms both apps serve the target" >> $GITHUB_STEP_SUMMARY ;;
+            unstamped) echo "::warning::Target image predates the build stamp; serving version not verified" ;;
+            *) echo "::error::Target build is not serving after ~6 minutes"; exit 1 ;;
+          esac
           {
-            echo "### After rollback (healthy $(( $(date +%s) - DEPLOY_START ))s after deploy started)"
+            echo "### After rollback (serving $(( $(date +%s) - DEPLOY_START ))s after deploy started)"
             for app in sims-api-test sims-frontend-test; do
               echo "- $app: \`$(az webapp config show -g $RG -n $app --query linuxFxVersion -o tsv | sed 's#.*:##')\`"
             done
