@@ -41,7 +41,7 @@ public class SubmissionGLController : ControllerBase
         gl.ProductsCompletedOps = dto.ProductsCompletedOps;
         gl.EachOccurrence = dto.EachOccurrence;
         gl.PersonalAndAdvInjury = dto.PersonalAndAdvInjury;
-        gl.DamageToRentedPremises = dto.DamageToRentedPremises;
+        gl.DamageToRentedPremises = dto.DamageToRentedPremises is > 0 ? dto.DamageToRentedPremises : GlClassCodes.DefaultDamageToRentedPremises;
         gl.MedicalExpense = dto.MedicalExpense;
         gl.TotalSubcontractorCost = dto.TotalSubcontractorCost;
         gl.AiIndividualCount = dto.AiIndividualCount;

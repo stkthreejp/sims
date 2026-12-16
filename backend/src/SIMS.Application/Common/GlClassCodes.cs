@@ -25,6 +25,9 @@ public static class GlClassCodes
         ["61212"] = "Buildings/Premises – Bank/Office (LRO)",
     };
 
+    /// <summary>Damage to premises rented to you limit when none is entered (ISO standard; Jeremiah 2026-12-16).</summary>
+    public const decimal DefaultDamageToRentedPremises = 100_000m;
+
     public static string? DescriptionFor(string? classCode)
         => classCode != null && Descriptions.TryGetValue(classCode.Trim(), out var d) ? d : null;
 

@@ -34,7 +34,7 @@ public static class GeneralLiabilityMergeData
         values["GL.GeneralAggregate"] = gl?.GeneralAggregate;
         values["GL.ProductsCompletedOps"] = gl?.ProductsCompletedOps;
         values["GL.PersonalAndAdvInjury"] = gl?.PersonalAndAdvInjury;
-        values["GL.DamageToRentedPremises"] = gl?.DamageToRentedPremises;
+        values["GL.DamageToRentedPremises"] = gl == null ? null : gl.DamageToRentedPremises is > 0 ? gl.DamageToRentedPremises : GlClassCodes.DefaultDamageToRentedPremises;
         values["GL.MedicalExpense"] = gl?.MedicalExpense;
         values["GL.LoggingLumberingLimit"] = gl?.LoggingLumberingLimit is > 0 ? gl.LoggingLumberingLimit : null;
         values["GL.AdditionalInsuredBlanket"] = YesNo(gl?.AiBlanket);
