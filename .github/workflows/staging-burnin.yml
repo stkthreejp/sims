@@ -24,7 +24,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      HOURS: ${{ inputs.hours || '1' }}
+      # GitHub runs hourly crons only every few hours under load (2 runs overnight on
+      # 2026-12-16), so scheduled runs look back 6h and the windows overlap.
+      HOURS: ${{ inputs.hours || '6' }}
       AI_APP: sims-api-test-ai
       # Triaged, non-blocking exceptions (problemId substrings, '|'-separated). They are
       # still listed, but don't fail the run. Keep each with a reason:

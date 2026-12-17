@@ -43,9 +43,7 @@ point before the migration. The rollback workflow checks this and refuses unless
 
 ## Burn-in (Gate A item 9)
 
-*Staging burn-in monitor* runs hourly: API live/ready, frontend, and App Insights
-5xx/exception counts for the hour. A red run means a health failure or server error
-in that hour.
+*Staging burn-in monitor* is scheduled hourly, though GitHub delays crons under load and it can run only every few hours. Each run checks API live/ready and the frontend, and pulls App Insights 5xx and exception counts for the last 6 hours, so the windows overlap. A red run means a health failure or an untriaged server error in that window.
 
 - Window: starts after the rehearsal; **5 consecutive business days**.
 - Pass: no failed health checks, every 5xx/exception triaged, and no open P0/P1 at the end.
