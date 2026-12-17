@@ -61,7 +61,11 @@ public class PolicyService : IPolicyService
             var s = query.Search.ToLower();
             q = q.Where(p =>
                 p.PolicyNumber.ToLower().Contains(s) ||
-                p.Submission.Insured.DisplayName.ToLower().Contains(s) ||
+                // Insured.DisplayName is computed (not mapped), so EF can't translate it: search
+                // the columns it is built from. Searching the list used to 500.
+                (p.Submission.Insured.CompanyName != null && p.Submission.Insured.CompanyName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.FirstName != null && p.Submission.Insured.FirstName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.LastName != null && p.Submission.Insured.LastName.ToLower().Contains(s)) ||
                 p.Carrier.Name.ToLower().Contains(s));
         }
 

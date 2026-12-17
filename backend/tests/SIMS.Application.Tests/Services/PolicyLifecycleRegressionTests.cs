@@ -915,6 +915,23 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("policy.transaction.completed", Assert.Single(history).EventName);
     }
 
+    [Theory]
+    [InlineData("logistics")]
+    [InlineData("oden")]
+    public async Task PolicyList_SearchByInsuredOrCarrier_Translates(string search)
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var result = await policyService.GetAllAsync(
+            new QueryParameters { Search = search },
+            UserAccessScope.All(fixture.UserId));
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(fixture.Policy.Id, Assert.Single(result.Items).Id);
+    }
+
     [Fact]
     public async Task Endorsement_CanBeCreatedAndIssued()
     {
