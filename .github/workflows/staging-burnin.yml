@@ -73,7 +73,7 @@ jobs:
           F5=$(echo "$R" | jq -r '.tables[0].rows[0][1]')
           P95=$(echo "$R" | jq -r '.tables[0].rows[0][2]')
           EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" -o json --analytics-query \
-            "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count(), last=max(timestamp), inner=take_any(innermostType) by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name) | project problemId, op, n, last=format_datetime(last, 'yyyy-MM-dd HH:mm'), inner")
+            "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count(), lastSeen=max(timestamp), innerType=take_any(innermostType) by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name) | project problemId, op, n, lastSeen=format_datetime(lastSeen, 'yyyy-MM-dd HH:mm'), innerType")
           E=$(echo "$EXC" | jq '[.tables[0].rows[][2]] | add // 0')
           NEW=$(echo "$EXC" | jq --arg k "$KNOWN_PROBLEMS" '[.tables[0].rows[] | . as $r | select(([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) | not) | $r[2]] | add // 0')
           {
