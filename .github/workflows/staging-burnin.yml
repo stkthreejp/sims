@@ -68,11 +68,11 @@ jobs:
           set -euo pipefail
           az config set extension.use_dynamic_install=yes_without_prompt -o none
           Q="requests | where timestamp > ago(${HOURS}h) | summarize total=count(), failed5xx=countif(toint(resultCode) >= 500), p95ms=round(percentile(duration,95),0)"
-          R=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --analytics-query "$Q" -o json)
+          R=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" --analytics-query "$Q" -o json)
           TOTAL=$(echo "$R" | jq -r '.tables[0].rows[0][0]')
           F5=$(echo "$R" | jq -r '.tables[0].rows[0][1]')
           P95=$(echo "$R" | jq -r '.tables[0].rows[0][2]')
-          EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
+          EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" -o json --analytics-query \
             "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count() by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name)")
           E=$(echo "$EXC" | jq '[.tables[0].rows[][2]] | add // 0')
           NEW=$(echo "$EXC" | jq --arg k "$KNOWN_PROBLEMS" '[.tables[0].rows[] | . as $r | select(([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) | not) | $r[2]] | add // 0')
@@ -86,7 +86,7 @@ jobs:
           fi
           if [ "$F5" != "0" ]; then
             echo "### 5xx routes" | tee -a $GITHUB_STEP_SUMMARY
-            az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
+            az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" -o json --analytics-query \
               "requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | summarize n=count() by name | top 10 by n" \
               | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' | tee -a $GITHUB_STEP_SUMMARY
           fi
