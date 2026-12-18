@@ -41,11 +41,11 @@ cd frontend && npm run dev
 ```
 
 ## Git workflow
-This is a solo developer project. **Commit directly to `main`** — do not create feature branches or worktrees. Use `git push origin main` for all changes.
+This is a solo developer project that uses **pull requests**. Don't commit directly to `main`: do the work on a feature branch, push the branch, and open a PR against `main`. Changes reach `main` only by merging a PR.
 Line endings are normalized to **LF** via `.gitattributes` — let git handle EOL; don't reformat files to re-introduce CRLF. `.agents/`, `plugins/`, and `*.docx` planning docs are gitignored (local tooling / binaries).
 
 ## Deployment & dev servers
-Normal testing runs against the **Azure test environment**, not local servers: commit to `main` → `git push origin main` → smoke-test the Azure apps (`sims-frontend-test` / `sims-api-test`, resource group `simes-test-rg`). Local dev servers are for **explicit local debugging only**. See `AGENTS.md` for the full deployment + engineering protocol.
+Normal testing runs against the **Azure test environment**, not local servers. `deploy.yml` deploys on every push to `main`, so a change reaches the Azure apps (`sims-frontend-test` / `sims-api-test`, resource group `simes-test-rg`) when its PR is merged; smoke-test there after the merge. Local dev servers are for **explicit local debugging only**. See `AGENTS.md` for the full deployment + engineering protocol.
 
 Local logs (debug only):
 Backend: `powershell -Command "Get-Content 'C:\Users\JeremiahPODonovan\SIMS\backend_ms.log' -Tail 20"`

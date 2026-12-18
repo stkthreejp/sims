@@ -29,8 +29,8 @@ SIMS/
 ```bash
 # Backend
 cd backend && dotnet build
-~/.dotnet/tools/dotnet-ef migrations add <Name> --project src/SIMS.Infrastructure --startup-project src/SIMS.API
-~/.dotnet/tools/dotnet-ef database update --project src/SIMS.Infrastructure --startup-project src/SIMS.API
+cd backend && ~/.dotnet/tools/dotnet-ef migrations add <Name> --project src/SIMS.Infrastructure --startup-project src/SIMS.API
+cd backend && ~/.dotnet/tools/dotnet-ef database update --project src/SIMS.Infrastructure --startup-project src/SIMS.API
 
 # Frontend checks
 cd frontend && npx tsc --noEmit
@@ -41,15 +41,15 @@ cd frontend && npm run dev
 ```
 
 ## Git workflow
-This is a solo developer project. **Commit directly to `main`** — do not create feature branches or worktrees. Use `git push origin main` for all changes.
-After each completed scoped step, commit and push to `main` as long as only Codex-owned files for that step are staged.
+This is a solo developer project that uses **pull requests**. Don't commit directly to `main`: do the work on a feature branch, push the branch, and open a PR against `main`. Changes reach `main` only by merging a PR.
+After each completed scoped step, commit and push to the feature branch as long as only Codex-owned files for that step are staged.
 When the worktree contains unrelated changes, stage explicit files only and leave unrelated files untouched.
 Line endings are normalized to **LF** via `.gitattributes` — let git handle EOL; don't reformat files to re-introduce CRLF (this previously caused ~270-file phantom diffs). `.agents/`, `plugins/`, and `*.docx` planning docs are gitignored.
 
 ## Deployment / smoke testing
 Do not use the local frontend or local backend for normal SIMS smoke tests.
-The normal flow is: commit to `main`, push to `origin/main`, then smoke test the Azure frontend and Azure API.
-Git deployment sends frontend changes to Azure; the local frontend is not the source of truth for pushed changes.
+The normal flow is: push a feature branch, open a PR against `main`, and after the PR is merged, smoke test the Azure frontend and Azure API.
+Merging a PR to `main` deploys to Azure (`deploy.yml` runs on every push to `main`); the local frontend is not the source of truth for merged changes.
 
 - Frontend app: `sims-frontend-test`
 - API app: `sims-api-test`
@@ -69,7 +69,7 @@ Frontend local log: `powershell -Command "Get-Content 'C:\Users\JeremiahPODonova
 # 10-rule template
 
 These rules apply to every task in this project unless explicitly overridden.
-Bias: caution over speed on non-trivial work. Use judgment on trivial tasks.
+On non-trivial work these rules trade some speed for fewer unrequested changes and fewer wrong assumptions. Use judgment on trivial tasks.
 
 ## Rule 1 — Think Before Coding
 State assumptions explicitly. If uncertain, ask rather than guess.
