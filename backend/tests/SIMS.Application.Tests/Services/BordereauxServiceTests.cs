@@ -1042,6 +1042,217 @@ public class BordereauxServiceTests
         Assert.Equal("FILE_NOT_GENERATED", url.ErrorCode);
     }
 
+    // ── WS7: once-and-only-once carrier reporting ─────────────────────────────
+
+    private static readonly DateOnly AprStart = new(2026, 4, 1);
+    private static readonly DateOnly AprEnd = new(2026, 4, 30);
+    private static readonly DateOnly MayStart = new(2026, 5, 1);
+    private static readonly DateOnly MayEnd = new(2026, 5, 31);
+
+    private static async Task<BordereauxRunDto> CreateGeneratedRunAsync(BordereauxService service, Guid profileId, DateOnly start, DateOnly end)
+    {
+        var run = await service.CreatePremiumRunSnapshotAsync(profileId, start, end, generatedById: null);
+        Assert.True(run.IsSuccess, run.ErrorMessage);
+        var generated = await service.GeneratePremiumExportPackageAsync(run.Value!.Id, generatedById: null);
+        Assert.True(generated.IsSuccess, generated.ErrorMessage);
+        return generated.Value!;
+    }
+
+    [Fact]
+    public async Task MarkRunSubmittedAsync_StampsLedgerAndLocksRun()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        var transaction = await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var run = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        var submitter = Guid.NewGuid();
+
+        var submitted = await service.MarkRunSubmittedAsync(run.Id, new MarkBordereauxRunSubmittedRequest("  Emailed to Lloyd's 5/3  "), submitter);
+
+        Assert.True(submitted.IsSuccess, submitted.ErrorMessage);
+        Assert.Equal(BordereauxRunStatus.Submitted, submitted.Value!.Status);
+        Assert.Equal(submitter, submitted.Value.SubmittedById);
+        Assert.NotNull(submitted.Value.SubmittedAt);
+        Assert.Equal("Emailed to Lloyd's 5/3", submitted.Value.SubmissionReference);
+        var item = await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().SingleAsync();
+        Assert.Equal(run.Id, item.BordereauxRunId);
+        Assert.Equal(carrier.Id, item.CarrierId);
+        Assert.Equal(transaction.Id, item.PolicyTransactionId);
+        Assert.Equal(new DateOnly(2026, 4, 8), item.ReportingDate);
+
+        var regenerate = await service.GeneratePremiumExportPackageAsync(run.Id, generatedById: null);
+        Assert.False(regenerate.IsSuccess);
+        Assert.Equal("RUN_SUBMITTED", regenerate.ErrorCode);
+
+        var again = await service.MarkRunSubmittedAsync(run.Id, new MarkBordereauxRunSubmittedRequest(null), submitter);
+        Assert.False(again.IsSuccess);
+        Assert.Equal("RUN_ALREADY_SUBMITTED", again.ErrorCode);
+    }
+
+    [Fact]
+    public async Task MarkRunSubmittedAsync_RequiresGeneratedPackage()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var run = await service.CreatePremiumRunSnapshotAsync(profile.Value!.Id, AprStart, AprEnd, generatedById: null);
+
+        var submitted = await service.MarkRunSubmittedAsync(run.Value!.Id, new MarkBordereauxRunSubmittedRequest(null), null);
+
+        Assert.False(submitted.IsSuccess);
+        Assert.Equal("RUN_NOT_GENERATED", submitted.ErrorCode);
+        Assert.Empty(await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task MarkRunSubmittedAsync_BlocksRunWithValidationErrors()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        // Missing insured state is a blocking validation error.
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "", 1000m, 250m);
+        var run = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+
+        var submitted = await service.MarkRunSubmittedAsync(run.Id, new MarkBordereauxRunSubmittedRequest(null), null);
+
+        Assert.False(submitted.IsSuccess);
+        Assert.Equal("RUN_HAS_VALIDATION_ERRORS", submitted.ErrorCode);
+    }
+
+    [Fact]
+    public async Task PremiumPreview_LeavesOutItemsOnASubmittedRun()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var run = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(run.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+
+        var aprilAgain = await service.GetPremiumPreviewAsync(profile.Value.Id, AprStart, AprEnd);
+        var may = await service.GetPremiumPreviewAsync(profile.Value.Id, MayStart, MayEnd);
+
+        Assert.Empty(aprilAgain.Value!.Rows);
+        Assert.Empty(may.Value!.Rows);
+    }
+
+    [Fact]
+    public async Task PremiumPreview_CarriesLateInvoiceIntoNextRunOnce()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var april = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(april.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+
+        // Posted after April went out, but dated in April: it missed April's run.
+        var late = await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.Endorsement, new DateOnly(2026, 4, 20), new DateOnly(2026, 4, 20), "LLY-GL-26-00002-00", "GA", 75m, 18.75m);
+        var mayDue = await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 5, 5), new DateOnly(2026, 5, 5), "LLY-GL-26-00003-00", "GA", 500m, 125m);
+
+        var may = await CreateGeneratedRunAsync(service, profile.Value.Id, MayStart, MayEnd);
+        var mayRows = (await service.GetRunSourceRowsAsync(may.Id)).Value!;
+
+        Assert.Equal(2, mayRows.Count);
+        Assert.Contains(mayRows, r => r.PolicyTransactionId == late.Id);
+        Assert.Contains(mayRows, r => r.PolicyTransactionId == mayDue.Id);
+        Assert.DoesNotContain(mayRows, r => r.PolicyNumber == "LLY-GL-26-00001-00");
+        Assert.Contains("UNREPORTED_PRIOR_PERIOD_ITEM", may.ValidationSummaryJson);
+        Assert.Contains("\"unreportedPriorPeriodRows\":1", may.ValidationSummaryJson);
+
+        Assert.True((await service.MarkRunSubmittedAsync(may.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+        var june = await service.GetPremiumPreviewAsync(profile.Value.Id, new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30));
+        Assert.Empty(june.Value!.Rows);
+        Assert.Equal(3, await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().CountAsync());
+    }
+
+    [Fact]
+    public async Task PremiumPreview_DoesNotCarryInHistoryBeforeTheFirstSubmittedRun()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        // March business predates SIMS reporting for this profile (reported outside SIMS).
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 10), "LLY-GL-26-00009-00", "GA", 900m, 225m);
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+
+        var aprilPreview = await service.GetPremiumPreviewAsync(profile.Value!.Id, AprStart, AprEnd);
+        Assert.Equal("LLY-GL-26-00001-00", Assert.Single(aprilPreview.Value!.Rows).PolicyNumber);
+
+        var april = await CreateGeneratedRunAsync(service, profile.Value.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(april.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+        var may = await service.GetPremiumPreviewAsync(profile.Value.Id, MayStart, MayEnd);
+
+        Assert.Empty(may.Value!.Rows);
+    }
+
+    [Fact]
+    public async Task MarkRunSubmittedAsync_NothingGoesOnTwoSubmittedRuns()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var first = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        var second = await CreateGeneratedRunAsync(service, profile.Value.Id, AprStart, AprEnd);
+        Assert.Equal(2, second.RunNumber);
+
+        Assert.True((await service.MarkRunSubmittedAsync(first.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+        var duplicate = await service.MarkRunSubmittedAsync(second.Id, new MarkBordereauxRunSubmittedRequest(null), null);
+
+        Assert.False(duplicate.IsSuccess);
+        Assert.Equal("ALREADY_REPORTED", duplicate.ErrorCode);
+        Assert.Contains("LLY-GL-26-00001-00", duplicate.ErrorMessage);
+        Assert.Equal(1, await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().CountAsync());
+        var secondRun = await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxRun>().SingleAsync(r => r.Id == second.Id);
+        Assert.Equal(BordereauxRunStatus.Generated, secondRun.Status);
+    }
+
+    [Fact]
+    public async Task UndoRunSubmissionAsync_ReleasesItemsAndKeepsAudit()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var first = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(first.Id, new MarkBordereauxRunSubmittedRequest("sent"), null)).IsSuccess);
+        var undoer = Guid.NewGuid();
+
+        var noReason = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest("  "), undoer);
+        Assert.False(noReason.IsSuccess);
+        Assert.Equal("REASON_REQUIRED", noReason.ErrorCode);
+
+        var undone = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest(" Marked the wrong run "), undoer);
+
+        Assert.True(undone.IsSuccess, undone.ErrorMessage);
+        Assert.Equal(BordereauxRunStatus.Generated, undone.Value!.Status);
+        Assert.Null(undone.Value.SubmittedAt);
+        Assert.Equal(undoer, undone.Value.UnsubmittedById);
+        Assert.Equal("Marked the wrong run", undone.Value.UnsubmitReason);
+        Assert.Empty(await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().ToListAsync());
+
+        // The item is unreported again: it shows on the preview and another run can take it.
+        Assert.Single((await service.GetPremiumPreviewAsync(profile.Value.Id, AprStart, AprEnd)).Value!.Rows);
+        var second = await CreateGeneratedRunAsync(service, profile.Value.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(second.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+
+        var again = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest("x"), undoer);
+        Assert.False(again.IsSuccess);
+        Assert.Equal("RUN_NOT_SUBMITTED", again.ErrorCode);
+    }
+
     private static UpsertBordereauxProfileRequest ValidRequest(Guid programId, Guid carrierId) => new(
         Name: "BRACE London BDX",
         ProgramConfigurationId: programId,

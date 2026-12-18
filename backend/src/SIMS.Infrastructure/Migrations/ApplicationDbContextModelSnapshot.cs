@@ -2522,6 +2522,61 @@ namespace SIMS.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BordereauxProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BordereauxRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CarrierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InvoiceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PolicyTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ReportingDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BordereauxProfileId");
+
+                    b.HasIndex("BordereauxRunId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("PolicyTransactionId");
+
+                    b.HasIndex("CarrierId", "InvoiceId")
+                        .IsUnique();
+
+                    b.ToTable("bordereaux_reported_items", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2613,6 +2668,26 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SubmissionReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UnsubmitReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("UnsubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UnsubmittedById")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2627,6 +2702,8 @@ namespace SIMS.Infrastructure.Migrations
                     b.HasIndex("ReconciliationStatus");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("SubmittedById");
 
                     b.HasIndex("BordereauxProfileId", "PeriodStart", "PeriodEnd");
 
@@ -11939,6 +12016,23 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("ProgramConfiguration");
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.Bordereaux.BordereauxRun", "Run")
+                        .WithMany("ReportedItems")
+                        .HasForeignKey("BordereauxRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SIMS.Domain.Entities.Accounting.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Run");
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
                 {
                     b.HasOne("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", "Profile")
@@ -11952,9 +12046,16 @@ namespace SIMS.Infrastructure.Migrations
                         .HasForeignKey("GeneratedById")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SIMS.Domain.Entities.User", "SubmittedBy")
+                        .WithMany()
+                        .HasForeignKey("SubmittedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("GeneratedBy");
 
                     b.Navigation("Profile");
+
+                    b.Navigation("SubmittedBy");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.CarrierAdditionalInterestRate", b =>
@@ -14038,6 +14139,11 @@ namespace SIMS.Infrastructure.Migrations
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.Navigation("Runs");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
+                {
+                    b.Navigation("ReportedItems");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.Carrier", b =>
