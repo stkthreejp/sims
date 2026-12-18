@@ -438,3 +438,29 @@ export interface UwWorkload {
   totalPipelinePremium: number
   rows: UwWorkloadRow[]
 }
+
+export interface LicenseExpirationRow {
+  source: 'Agent' | 'Company'
+  ownerId: string
+  holderName: string
+  licenseType: string
+  licenseState: string | null
+  licenseNumber: string | null
+  expirationDate: string
+  daysUntilExpiration: number
+  status: 'Expired' | 'ExpiringSoon'
+}
+
+export interface OpenSubjectivityRow {
+  policyId: string
+  policyNumber: string
+  insuredName: string
+  agentName: string | null
+  policyEffectiveDate: string
+  quoteId: string
+  subjectivityId: string
+  text: string
+  required: boolean
+  dueDate: string | null
+  daysOverdue: number | null
+}

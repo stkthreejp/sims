@@ -74,8 +74,15 @@ public class UWWriteupService : IUWWriteupService
                 var existing = writeup.Conditions.First(c => c.Id == incoming.Id.Value);
                 existing.Text = incoming.Text;
                 existing.Required = incoming.Required;
+                if (incoming.Satisfied != existing.Satisfied)
+                {
+                    existing.SatisfiedAt = incoming.Satisfied ? DateTime.UtcNow : null;
+                    existing.SatisfiedById = incoming.Satisfied ? userId : null;
+                    existing.SatisfiedByName = null;
+                }
                 existing.Satisfied = incoming.Satisfied;
                 existing.SortOrder = incoming.SortOrder;
+                existing.DueDate = incoming.DueDate;
                 existing.UpdatedAt = DateTime.UtcNow;
             }
             else
@@ -86,7 +93,10 @@ public class UWWriteupService : IUWWriteupService
                     Text = incoming.Text,
                     Required = incoming.Required,
                     Satisfied = incoming.Satisfied,
+                    SatisfiedAt = incoming.Satisfied ? DateTime.UtcNow : null,
+                    SatisfiedById = incoming.Satisfied ? userId : null,
                     SortOrder = incoming.SortOrder,
+                    DueDate = incoming.DueDate,
                 });
             }
         }
@@ -262,6 +272,10 @@ public class UWWriteupService : IUWWriteupService
                     Required = c.Required,
                     Satisfied = c.Satisfied,
                     SortOrder = c.SortOrder,
+                    DueDate = c.DueDate,
+                    SatisfiedAt = c.SatisfiedAt,
+                    SatisfiedByName = c.SatisfiedByName,
+                    ClearanceNote = c.ClearanceNote,
                 }).ToList(),
         };
     }

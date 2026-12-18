@@ -180,7 +180,7 @@ public class QuotesController : ControllerBase
         if (!capacity.IsSuccess)
             return capacity.ToHttpResult(this);
 
-        var result = await _quoteService.BindAsync(id, dto, CurrentAccess);
+        var result = await _quoteService.BindAsync(id, dto, CurrentAccess, User.PermissionNames());
         return result.ToHttpResult(this);
     }
 

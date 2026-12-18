@@ -192,6 +192,51 @@ export interface PolicyCancellationDetail {
   method: string
   noticeTemplateId: string | null
   noticeTemplateName: string | null
+  statutoryMinimumNoticeDays?: number | null
+  statutoryMinimumMailingDays?: number | null
+  statutoryCitation?: string | null
+  mailedDate?: string | null
+  proofOfMailingMethod?: string | null
+  proofOfMailingReference?: string | null
+  proofOfMailingAttachmentId?: string | null
+  proofOfMailingRecordedAt?: string | null
+  additionalInterestCopyCount?: number
+}
+
+export interface RecordProofOfMailing {
+  mailedDate: string
+  method: string
+  reference?: string | null
+  attachmentId?: string | null
+}
+
+export type NoticeRuleType = 'Cancellation' | 'NonRenewal'
+export type NoticeRuleReasonScope = 'Any' | 'NonPayment' | 'OtherThanNonPayment'
+
+export interface NoticeRequirementRule {
+  id: string
+  stateCode: string
+  noticeType: NoticeRuleType
+  reasonScope: NoticeRuleReasonScope
+  lineOfBusiness: string | null
+  minimumNoticeDays: number
+  minimumMailingDays: number
+  citation: string | null
+  notes: string | null
+  effectiveDate: string
+  expirationDate: string | null
+  isActive: boolean
+}
+
+export type UpsertNoticeRequirementRule = Omit<NoticeRequirementRule, 'id'>
+
+export interface NoticeRequirementPreview {
+  ruleFound: boolean
+  ruleId: string | null
+  minimumNoticeDays: number | null
+  minimumMailingDays: number | null
+  citation: string | null
+  message: string
 }
 
 export interface PolicyNonRenewalDetail {

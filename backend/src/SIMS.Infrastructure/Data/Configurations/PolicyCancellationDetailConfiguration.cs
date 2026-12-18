@@ -19,6 +19,9 @@ public class PolicyCancellationDetailConfiguration : IEntityTypeConfiguration<Po
         builder.Property(d => d.Method).IsRequired().HasMaxLength(100);
         builder.Property(d => d.LegalRequirementSnapshotJson).HasColumnType("text");
         builder.Property(d => d.ComplianceChecklistSnapshotJson).HasColumnType("text");
+        builder.Property(d => d.StatutoryCitation).HasMaxLength(500);
+        builder.Property(d => d.ProofOfMailingMethod).HasMaxLength(100);
+        builder.Property(d => d.ProofOfMailingReference).HasMaxLength(200);
         builder.HasIndex(d => d.PolicyTransactionId).IsUnique();
 
         builder.HasOne(d => d.PolicyTransaction).WithOne(t => t.CancellationDetail)

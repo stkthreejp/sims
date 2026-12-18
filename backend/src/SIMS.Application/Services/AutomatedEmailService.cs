@@ -107,7 +107,7 @@ public class AutomatedEmailService : IAutomatedEmailService
         var email = await Db.Set<AutomatedEmail>().FirstAsync(e => e.Id == id, ct);
         var action = await Db.Set<WorkflowEmailAction>()
             .Include(a => a.EmailTemplate)
-            .Include(a => a.WorkflowTemplate)
+            .Include(a => a.WorkflowTemplate).ThenInclude(t => t.TriggerEvent)
             .FirstOrDefaultAsync(a => a.Id == email.WorkflowEmailActionId, ct);
 
         if (action == null || !action.IsActive || !action.WorkflowTemplate.IsActive)
@@ -127,6 +127,18 @@ public class AutomatedEmailService : IAutomatedEmailService
         {
             await FinishAsync(email, AutomatedEmailStatus.Skipped, $"Policy {policy.PolicyNumber} is {policy.Status}, so the email was not sent.", nowUtc, ct);
             return;
+        }
+
+        // Subjectivity notices and reminders stop once everything is cleared (WS13a).
+        if (policy != null && string.Equals(action.WorkflowTemplate.TriggerEvent?.EventName, WorkflowEventCatalog.SubjectivitiesOpen, StringComparison.OrdinalIgnoreCase))
+        {
+            var anyOpen = await Db.Set<QuoteUWWriteupCondition>()
+                .AnyAsync(c => !c.IsDeleted && !c.Satisfied && c.Writeup.QuoteId == policy.BoundQuoteId && !c.Writeup.IsDeleted, ct);
+            if (!anyOpen)
+            {
+                await FinishAsync(email, AutomatedEmailStatus.Skipped, $"Every subjectivity on {policy.PolicyNumber} was cleared, so the email was not sent.", nowUtc, ct);
+                return;
+            }
         }
 
         if (email.PolicyTransactionId.HasValue)

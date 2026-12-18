@@ -138,6 +138,24 @@ public class PolicyCancellationDetailDto
     public string Method { get; set; } = string.Empty;
     public Guid? NoticeTemplateId { get; set; }
     public string? NoticeTemplateName { get; set; }
+    public int? StatutoryMinimumNoticeDays { get; set; }
+    public int? StatutoryMinimumMailingDays { get; set; }
+    public string? StatutoryCitation { get; set; }
+    public DateOnly? MailedDate { get; set; }
+    public string? ProofOfMailingMethod { get; set; }
+    public string? ProofOfMailingReference { get; set; }
+    public Guid? ProofOfMailingAttachmentId { get; set; }
+    public DateTime? ProofOfMailingRecordedAt { get; set; }
+    public int AdditionalInterestCopyCount { get; set; }
+}
+
+/// <summary>Proof that a cancellation notice was mailed (WS13).</summary>
+public class RecordProofOfMailingDto
+{
+    public DateOnly MailedDate { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public string? Reference { get; set; }
+    public Guid? AttachmentId { get; set; }
 }
 
 public class PolicyNonRenewalDetailDto

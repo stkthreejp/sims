@@ -87,6 +87,7 @@ const IntermediariesAdminPage = lazy(() => import('@/pages/admin/IntermediariesA
 const UnderwritingControlsAdminPage = lazy(() => import('@/pages/admin/UnderwritingControlsAdminPage').then((m) => ({ default: m.UnderwritingControlsAdminPage })))
 const BinderCapacityAdminPage = lazy(() => import('@/pages/admin/BinderCapacityAdminPage').then((m) => ({ default: m.BinderCapacityAdminPage })))
 const SurplusLinesAdminPage = lazy(() => import('@/pages/admin/SurplusLinesAdminPage').then((m) => ({ default: m.SurplusLinesAdminPage })))
+const NoticeRulesAdminPage = lazy(() => import('@/pages/admin/NoticeRulesAdminPage').then((m) => ({ default: m.NoticeRulesAdminPage })))
 const CompanyLicensesAdminPage = lazy(() => import('@/pages/admin/CompanyLicensesAdminPage').then((m) => ({ default: m.CompanyLicensesAdminPage })))
 const AdminBordereauxProfilesPage = lazy(() => import('@/pages/admin/AdminBordereauxProfilesPage'))
 
@@ -306,6 +307,7 @@ export default function App() {
               <Route path="/admin/binder-capacity" element={withPermission(Permissions.AdminSystemManage, <BinderCapacityAdminPage />)} />
               <Route path="/admin/surplus-lines" element={withPermission(Permissions.AdminSystemManage, <SurplusLinesAdminPage />)} />
               <Route path="/admin/company-licenses" element={withPermission(Permissions.AdminSystemManage, <CompanyLicensesAdminPage />)} />
+              <Route path="/admin/notice-rules" element={withPermission(Permissions.AdminSystemManage, <NoticeRulesAdminPage />)} />
               <Route path="/admin/bordereaux-profiles" element={withAllPermissions([Permissions.NavAdminBordereaux, Permissions.AccountingAdmin], <AdminBordereauxProfilesPage />)} />
               <Route path="/quotes/:quoteId" element={withPermission(Permissions.PoliciesView, <QuoteDetailPage />)} />
               <Route path="/quotes/:quoteId/writeup" element={withPermission(Permissions.PoliciesView, <QuoteWriteupPage />)} />

@@ -11,10 +11,12 @@ import { underwritingGuidelinesApi } from '@/api/underwritingGuidelines.api'
 import { attachmentsApi } from '@/api/attachments.api'
 import { downloadLossRunCsv, generateLossRunPdf } from '@/api/claims.api'
 import { documentTemplatesApi } from '@/api/documentTemplates.api'
+import { noticeRulesApi } from '@/api/noticeRules.api'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { LOB_LABELS } from '@/types/quote.types'
 import type { QuoteChecklistItem } from '@/types/quote.types'
 import { POLICY_STATUS_LABELS, POLICY_TRANSACTION_STATUS_LABELS, POLICY_TRANSACTION_STATUS_PILL, RETURN_PREMIUM_METHOD_LABELS } from '@/types/policy.types'
+import type { NoticeRuleType } from '@/types/policy.types'
 import type { CancellationComplianceChecklistItem, CancellationReason, CompleteCancellation, EndorsementPreview, ReturnPremiumMethod, StartEndorsementDraft, IssueCancellationNotice, LegalComplianceGuidance, LegalComplianceRequirement, LegalRequirementSnapshot, MarkNonRenewal, NonRenewPolicy, Policy, PolicyIssuancePacket, PolicyTransaction, ReinstatePolicy, StartRewritePolicy } from '@/types/policy.types'
 import { DOCUMENT_TYPE_LABELS } from '@/types/attachment.types'
 import type { Attachment, DocumentType } from '@/types/attachment.types'
@@ -793,6 +795,7 @@ export function PolicyDetailPage() {
 
       {/* Documents */}
       <div>
+        <PolicySubjectivitiesPanel quoteId={policy.boundQuoteId} canManage={canManageUnderwriting} />
         <PolicyDocumentChecklistPanel
           title="Post-bind document checklist"
           items={postBindChecklist}
@@ -1820,9 +1823,13 @@ function CancellationSummary({
       {detail?.resolvedReasonLanguage && (
         <p className="mt-2 text-xs" style={{ color: 'var(--ink-2)' }}>{detail.resolvedReasonLanguage}</p>
       )}
-      {!hasProof && (
-        <p className="mt-2 text-xs" style={{ color: 'var(--ink-3)' }}>Proof of notice is tracked here when applicable, but it is not required to complete every cancellation.</p>
+      {detail?.statutoryMinimumNoticeDays != null && (
+        <p className="mt-2 text-xs" style={{ color: 'var(--ink-3)' }}>
+          Statutory minimum: {detail.statutoryMinimumNoticeDays} notice + {detail.statutoryMinimumMailingDays ?? 0} mailing days{detail.statutoryCitation ? ` (${detail.statutoryCitation})` : ''}.
+          {(detail.additionalInterestCopyCount ?? 0) > 0 && ` Copies generated for ${detail.additionalInterestCopyCount} additional interest${detail.additionalInterestCopyCount === 1 ? '' : 's'}.`}
+        </p>
       )}
+      <ProofOfMailingPanel transaction={transaction} proofAttachmentId={proofDocuments[0]?.id ?? null} canRecord={canUploadProof} />
       {canUploadProof && onUploadProof && (
         <div className="mt-3">
           <label className="sd-btn outline xs cursor-pointer">
@@ -1864,6 +1871,148 @@ function CancellationSummary({
         </div>
       )}
       {transaction.notes && <p className="mt-2 text-xs" style={{ color: 'var(--ink-2)' }}>{transaction.notes}</p>}
+    </div>
+  )
+}
+
+/** The state's statutory minimum for this notice (WS13). The server refuses a notice below it, or when the state has no rule. */
+function StatutoryNoticeHint({ policy, noticeType, reasonCode, mailingDate, noticeDays, mailingDays }: {
+  policy: Policy
+  noticeType: NoticeRuleType
+  reasonCode?: string
+  mailingDate: string
+  noticeDays: number
+  mailingDays: number
+}) {
+  const { data: preview } = useQuery({
+    queryKey: ['notice-rules', 'preview', policy.insuredState, noticeType, policy.lineOfBusiness, reasonCode, mailingDate],
+    queryFn: () => noticeRulesApi.preview({ state: policy.insuredState, noticeType, lineOfBusiness: policy.lineOfBusiness, reasonCode, asOf: mailingDate || undefined }),
+    enabled: !!policy.insuredState,
+  })
+  if (!preview) return null
+  const tooShort = preview.ruleFound
+    && (noticeDays < (preview.minimumNoticeDays ?? 0) || mailingDays < (preview.minimumMailingDays ?? 0))
+  const bad = !preview.ruleFound || tooShort
+  return (
+    <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: bad ? 'var(--bad-fg)' : 'var(--line)', background: bad ? 'var(--bad-bg)' : 'var(--surface-2)', color: bad ? 'var(--bad-fg)' : 'var(--ink-2)' }}>
+      {preview.message}{preview.citation ? ` (${preview.citation})` : ''}
+      {tooShort && ' The days entered are below this minimum.'}
+    </div>
+  )
+}
+
+/** Proof that the cancellation notice was mailed (WS13). Completing the cancellation requires it. */
+function ProofOfMailingPanel({ transaction, proofAttachmentId, canRecord }: { transaction: PolicyTransaction; proofAttachmentId: string | null; canRecord: boolean }) {
+  const qc = useQueryClient()
+  const detail = transaction.cancellationDetail
+  const [form, setForm] = useState({ mailedDate: detail?.noticeMailingDate?.slice(0, 10) ?? todayLocal(), method: 'Certified Mail', reference: '' })
+  const mutation = useMutation({
+    mutationFn: () => policiesApi.recordProofOfMailing(transaction.policyId, transaction.id, {
+      mailedDate: form.mailedDate,
+      method: form.method,
+      reference: form.reference || null,
+      attachmentId: proofAttachmentId,
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['policies'] })
+      toast.success('Proof of mailing recorded')
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.errorMessage ?? 'Could not record proof of mailing'),
+  })
+
+  if (!detail) return null
+  if (detail.mailedDate) {
+    return (
+      <p className="mt-2 text-xs" style={{ color: 'var(--ink-2)' }}>
+        <span className="font-semibold">Mailed {formatDate(detail.mailedDate)}</span> by {detail.proofOfMailingMethod}{detail.proofOfMailingReference ? ` (${detail.proofOfMailingReference})` : ''}.
+      </p>
+    )
+  }
+  if (!canRecord || transaction.status === 'Voided' || transaction.status === 'Completed') {
+    return <p className="mt-2 text-xs" style={{ color: 'var(--ink-3)' }}>Proof of mailing not recorded yet. It is required before the cancellation can be completed.</p>
+  }
+  return (
+    <div className="mt-3 rounded border px-2.5 py-2 text-xs" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
+      <div className="font-semibold" style={{ color: 'var(--ink)' }}>Record proof of mailing</div>
+      <p className="mt-0.5" style={{ color: 'var(--ink-3)' }}>Required before completing the cancellation.{proofAttachmentId ? ' The uploaded proof document will be linked.' : ' Upload the mailing receipt first to link it.'}</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        <label className="block">
+          <span className="sims-field-label">Mailed date</span>
+          <input type="date" className="sims-input" value={form.mailedDate} onChange={(e) => setForm((f) => ({ ...f, mailedDate: e.target.value }))} />
+        </label>
+        <label className="block">
+          <span className="sims-field-label">Method</span>
+          <select className="sims-input" value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))}>
+            <option>Certified Mail</option>
+            <option>Certificate of Mailing</option>
+            <option>First Class Mail</option>
+            <option>Email</option>
+            <option>Hand Delivery</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="sims-field-label">Tracking / certificate #</span>
+          <input className="sims-input" value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
+        </label>
+      </div>
+      <div className="mt-2">
+        <button type="button" className="sd-btn primary xs" disabled={mutation.isPending || !form.mailedDate} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? 'Saving...' : 'Record proof of mailing'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Quote conditions tracked as subjectivities until cleared (WS13a). */
+function PolicySubjectivitiesPanel({ quoteId, canManage }: { quoteId: string; canManage: boolean }) {
+  const qc = useQueryClient()
+  const { data: subjectivities = [] } = useQuery({
+    queryKey: ['quotes', quoteId, 'subjectivities'],
+    queryFn: () => quotesApi.getSubjectivities(quoteId),
+  })
+  const mutation = useMutation({
+    mutationFn: ({ id, satisfied }: { id: string; satisfied: boolean }) =>
+      quotesApi.updateSubjectivityClearance(quoteId, id, { satisfied }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['quotes', quoteId, 'subjectivities'] }),
+    onError: (err: any) => toast.error(err?.response?.data?.errorMessage ?? 'Could not update the subjectivity'),
+  })
+  if (subjectivities.length === 0) return null
+  const open = subjectivities.filter((s) => !s.satisfied)
+
+  return (
+    <div className="mb-3 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--line)' }}>
+      <div className="border-b px-3 py-2" style={{ borderColor: 'var(--line-2)', background: 'var(--surface-2)' }}>
+        <div className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Subjectivities</div>
+        <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+          {open.length > 0 ? `${open.length} open${open.some((s) => s.isOverdue) ? ', some overdue' : ''}` : 'All cleared'}
+        </div>
+      </div>
+      <div className="divide-y" style={{ borderColor: 'var(--line-2)' }}>
+        {subjectivities.map((item) => (
+          <label key={item.id} className="flex items-start gap-3 px-3 py-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={item.satisfied}
+              disabled={!canManage || mutation.isPending}
+              onChange={(e) => mutation.mutate({ id: item.id, satisfied: e.target.checked })}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium" style={{ color: item.satisfied ? 'var(--ink-3)' : 'var(--ink-2)', textDecoration: item.satisfied ? 'line-through' : undefined }}>{item.text}</span>
+              <span className="mt-0.5 flex flex-wrap gap-2 text-xs" style={{ color: 'var(--ink-4)' }}>
+                {item.required && <span className="font-semibold" style={{ color: 'var(--warn-fg)' }}>Required</span>}
+                {!item.satisfied && item.dueDate && (
+                  <span style={{ color: item.isOverdue ? 'var(--bad-fg)' : undefined }}>{item.isOverdue ? 'Overdue, was due' : 'Due'} {formatDate(item.dueDate)}</span>
+                )}
+                {item.satisfiedAt && <span>Cleared {new Date(item.satisfiedAt).toLocaleDateString()}</span>}
+                {item.satisfiedByName && <span>{item.satisfiedByName}</span>}
+                {item.clearanceNote && <span>{item.clearanceNote}</span>}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
     </div>
   )
 }
@@ -2711,6 +2860,14 @@ function CancelPolicyModal({
               <input type="number" min={0} required value={mailingDays} onChange={(e) => setMailingDays(e.target.value)} className={inputClass} />
             </Field>
           </div>
+          <StatutoryNoticeHint
+            policy={policy}
+            noticeType="Cancellation"
+            reasonCode={reasonCode}
+            mailingDate={noticeMailingDate}
+            noticeDays={Number(noticeRequirementDays || 0)}
+            mailingDays={Number(mailingDays || 0)}
+          />
           <Field label="Calculated Cancellation Date">
             <input type="date" readOnly value={calculatedCancellationDate} className={inputClass} />
           </Field>
@@ -2865,6 +3022,13 @@ function NonRenewPolicyModal({
               <input type="number" min={0} required value={mailingDays} onChange={(e) => setMailingDays(e.target.value)} className={inputClass} />
             </Field>
           </div>
+          <StatutoryNoticeHint
+            policy={policy}
+            noticeType="NonRenewal"
+            mailingDate={noticeMailingDate}
+            noticeDays={Number(noticeRequirementDays || 0)}
+            mailingDays={Number(mailingDays || 0)}
+          />
           <Field label="Calculated Notice Date">
             <input type="date" readOnly value={calculatedNonRenewalDate} className={inputClass} />
           </Field>

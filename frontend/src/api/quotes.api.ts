@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Quote, QuoteListItem, QuoteStatus, QuoteCreate, QuoteUpdate, QuoteBind, CommissionOverrideRequest, InvoicePreview, Note, Attachment, RatingResult, RateQuoteRequest, AutoSafetySummary, AutoSafetyRefresh, AutoSafetyDetail, QuoteChecklistItem, QuotePolicyFormSelection, QuotePolicyFormSelectionUpsert } from '@/types/quote.types'
+import type { Quote, QuoteListItem, QuoteStatus, QuoteCreate, QuoteUpdate, QuoteBind, BindRequirements, Subjectivity, UpdateSubjectivityClearance, CommissionOverrideRequest, InvoicePreview, Note, Attachment, RatingResult, RateQuoteRequest, AutoSafetySummary, AutoSafetyRefresh, AutoSafetyDetail, QuoteChecklistItem, QuotePolicyFormSelection, QuotePolicyFormSelectionUpsert } from '@/types/quote.types'
 import type { PagedResult, QueryParameters } from '@/types/common.types'
 
 export const quotesApi = {
@@ -23,6 +23,15 @@ export const quotesApi = {
 
   bind: (id: string, data: QuoteBind) =>
     apiClient.post<Quote>(`/quotes/${id}/bind`, data).then((r) => r.data),
+
+  getBindRequirements: (id: string, bindDate?: string) =>
+    apiClient.get<BindRequirements>(`/quotes/${id}/bind-requirements`, { params: bindDate ? { bindDate } : undefined }).then((r) => r.data),
+
+  getSubjectivities: (id: string) =>
+    apiClient.get<Subjectivity[]>(`/quotes/${id}/subjectivities`).then((r) => r.data),
+
+  updateSubjectivityClearance: (id: string, subjectivityId: string, data: UpdateSubjectivityClearance) =>
+    apiClient.patch<Subjectivity>(`/quotes/${id}/subjectivities/${subjectivityId}/clearance`, data).then((r) => r.data),
 
   getInvoicePreview: (id: string) =>
     apiClient.get<InvoicePreview>(`/quotes/${id}/invoice-preview`).then((r) => r.data),
