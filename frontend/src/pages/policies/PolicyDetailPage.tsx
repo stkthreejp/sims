@@ -502,7 +502,8 @@ export function PolicyDetailPage() {
         <ReinstatePolicyModal
           policy={policy}
           saving={reinstateMutation.isPending}
-          onClose={() => setActionModal(null)}
+          error={reinstateMutation.error ? ((reinstateMutation.error as any)?.response?.data?.errorMessage ?? 'Policy could not be reinstated') : null}
+          onClose={() => { reinstateMutation.reset(); setActionModal(null) }}
           onSave={(data) => reinstateMutation.mutate(data)}
         />
       )}
@@ -2379,11 +2380,13 @@ function EndorsementPremiumSummary({ preview }: { preview: EndorsementPreview })
 function ReinstatePolicyModal({
   policy,
   saving,
+  error,
   onClose,
   onSave,
 }: {
   policy: Policy
   saving: boolean
+  error?: string | null
   onClose: () => void
   onSave: (data: ReinstatePolicy) => void
 }) {
@@ -2440,6 +2443,11 @@ function ReinstatePolicyModal({
             )}
           </div>
         </div>
+        {error && (
+          <div role="alert" className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--bad-fg)', color: 'var(--bad-fg)' }}>
+            {error}
+          </div>
+        )}
         <ModalActions saving={saving} disabled={!reason.trim() || !!chargeError} onClose={onClose} submitLabel="Reinstate" />
       </form>
     </ActionModal>

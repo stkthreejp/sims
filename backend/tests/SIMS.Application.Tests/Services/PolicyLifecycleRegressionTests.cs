@@ -915,6 +915,23 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("policy.transaction.completed", Assert.Single(history).EventName);
     }
 
+    [Theory]
+    [InlineData("logistics")]
+    [InlineData("oden")]
+    public async Task PolicyList_SearchByInsuredOrCarrier_Translates(string search)
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var result = await policyService.GetAllAsync(
+            new QueryParameters { Search = search },
+            UserAccessScope.All(fixture.UserId));
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(fixture.Policy.Id, Assert.Single(result.Items).Id);
+    }
+
     [Fact]
     public async Task Endorsement_CanBeCreatedAndIssued()
     {
@@ -1197,6 +1214,45 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(originalTotal, fixture.Policy.TotalPremium);
         var reinstatement = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Reinstatement);
         Assert.Equal("Reinstatement", reinstatement.PremiumCalculationMethod);
+    }
+
+    [Fact]
+    public async Task CancelReinstateCancel_CanBeReinstatedAgain()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var scope = UserAccessScope.All(fixture.UserId);
+        var originalTotal = fixture.Policy.TotalPremium;
+
+        var first = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+        Assert.True((await policyService.CompleteCancellationAsync(fixture.Policy.Id, first.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, scope)).IsSuccess);
+        var firstReinstatement = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = new DateOnly(2026, 7, 1),
+            Reason = "Payment received",
+        }, scope, [AppPermissions.UnderwritingAuthorityApprove]);
+        Assert.True(firstReinstatement.IsSuccess, $"{firstReinstatement.ErrorCode}: {firstReinstatement.ErrorMessage}");
+
+        var second = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 8, 21));
+        var secondCancel = await policyService.CompleteCancellationAsync(fixture.Policy.Id, second.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 9, 1) }, scope);
+        Assert.True(secondCancel.IsSuccess, $"{secondCancel.ErrorCode}: {secondCancel.ErrorMessage}");
+
+        var secondReinstatement = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = fixture.Policy.CancelledDate!.Value,
+            Reason = "Payment received again",
+        }, scope, [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.True(secondReinstatement.IsSuccess, $"{secondReinstatement.ErrorCode}: {secondReinstatement.ErrorMessage}");
+        Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
+        Assert.Equal(4, invoicing.BindRequests.Count);
+        Assert.Equal(0m, invoicing.BindRequests.Sum(r => r.GrossPremium));
+        Assert.Equal(-invoicing.BindRequests[2].GrossPremium, invoicing.BindRequests[3].GrossPremium);
+        Assert.Equal(originalTotal, fixture.Policy.TotalPremium);
     }
 
     [Fact]
