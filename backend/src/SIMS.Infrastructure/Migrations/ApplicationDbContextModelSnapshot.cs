@@ -2339,6 +2339,72 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("automated_emails", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.BinderCapacityLimit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BinderReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("BlockAtPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<int>("PremiumBasis")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PremiumLimit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("ProgramCarrierLineOfBusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StateCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("WarnAtPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsActive");
+
+                    b.HasIndex("ProgramCarrierLineOfBusinessId", "StateCode", "PeriodStart");
+
+                    b.ToTable("binder_capacity_limits", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11820,6 +11886,17 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("OutboundCommunication");
 
                     b.Navigation("WorkflowEmailAction");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.BinderCapacityLimit", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.ProgramCarrierLineOfBusiness", "ProgramCarrierLineOfBusiness")
+                        .WithMany()
+                        .HasForeignKey("ProgramCarrierLineOfBusinessId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProgramCarrierLineOfBusiness");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>

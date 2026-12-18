@@ -50,6 +50,7 @@ public class ApplicationDbContext : IdentityDbContext<User, Role, Guid,
     public DbSet<ProgramCarrier> ProgramCarriers => Set<ProgramCarrier>();
     public DbSet<ProgramCarrierLineOfBusiness> ProgramCarrierLinesOfBusiness => Set<ProgramCarrierLineOfBusiness>();
     public DbSet<ProgramCarrierLobState> ProgramCarrierLobStates => Set<ProgramCarrierLobState>();
+    public DbSet<BinderCapacityLimit> BinderCapacityLimits => Set<BinderCapacityLimit>();
     public DbSet<SurplusLinesStateSetup> SurplusLinesStateSetups => Set<SurplusLinesStateSetup>();
     public DbSet<BordereauxProfile> BordereauxProfiles => Set<BordereauxProfile>();
     public DbSet<BordereauxRun> BordereauxRuns => Set<BordereauxRun>();
