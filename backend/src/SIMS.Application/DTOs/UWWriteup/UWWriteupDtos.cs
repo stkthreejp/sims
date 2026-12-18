@@ -128,6 +128,10 @@ public class WriteupConditionDto
     public bool Required { get; set; }
     public bool Satisfied { get; set; }
     public int SortOrder { get; set; }
+    public DateOnly? DueDate { get; set; }
+    public DateTime? SatisfiedAt { get; set; }
+    public string? SatisfiedByName { get; set; }
+    public string? ClearanceNote { get; set; }
 }
 
 // Full DTO returned to client
@@ -190,6 +194,7 @@ public class SaveConditionDto
     public bool Required { get; set; } = true;
     public bool Satisfied { get; set; }
     public int SortOrder { get; set; }
+    public DateOnly? DueDate { get; set; }
 }
 
 // Submit request

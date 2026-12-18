@@ -16,6 +16,8 @@ import {
   getInvoiceTotalsByPolicyTransaction,
   getInvoiceTotalsByProgram,
   getPostBindFollowUp,
+  getLicenseExpirations,
+  getOpenSubjectivities,
   getManagerQueue,
   getUnassignedProgramCleanup,
   getAuthorityApprovalActivity,
@@ -36,6 +38,8 @@ import type {
   InvoiceTotalsByPolicyTransaction,
   InvoiceTotalsByProgram,
   PostBindFollowUp,
+  LicenseExpirationRow,
+  OpenSubjectivityRow,
   ManagerQueue,
   UnassignedProgramCleanup,
   AuthorityApprovalActivity,
@@ -1346,6 +1350,113 @@ function RenewalsUpcomingReport() {
   )
 }
 
+// ── Report: Open Subjectivities (WS13a) ─────────────────────────────────────
+
+function OpenSubjectivitiesReport() {
+  const { data = [], isLoading, error } = useQuery<OpenSubjectivityRow[]>({
+    queryKey: ['report', 'open-subjectivities'],
+    queryFn: getOpenSubjectivities,
+  })
+  const overdue = data.filter(r => (r.daysOverdue ?? 0) > 0).length
+
+  return (
+    <ReportShell title="Open Subjectivities" isLoading={isLoading} error={error as Error}>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 28 }}>
+        <KpiCard label="Open" value={data.length.toLocaleString()} sub="On active policies" />
+        <KpiCard label="Overdue" value={overdue.toLocaleString()} highlight={overdue > 0 ? 'warn' : 'good'} />
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--line)' }}>
+              {['Policy #', 'Insured', 'Agent', 'Subjectivity', 'Due', 'Days Overdue'].map(h => (
+                <th key={h} style={{ ...thStyle, textAlign: h === 'Days Overdue' ? 'right' : 'left' }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map(r => (
+              <tr key={r.subjectivityId} style={{ borderBottom: '1px solid var(--line-2)' }}>
+                <td style={tdStyle}><Link to={`/policies/${r.policyId}`} style={{ color: 'var(--accent-ink)', fontWeight: 600 }}>{r.policyNumber}</Link></td>
+                <td style={tdStyle}>{r.insuredName}</td>
+                <td style={{ ...tdStyle, color: 'var(--ink-3)' }}>{r.agentName ?? '—'}</td>
+                <td style={tdStyle}>{r.text}{r.required ? <span style={{ color: 'var(--warn-fg)', fontWeight: 600 }}> (Required)</span> : null}</td>
+                <td style={tdStyle}>{r.dueDate ? fmtDate(r.dueDate) : '—'}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', color: (r.daysOverdue ?? 0) > 0 ? 'var(--bad-fg)' : 'var(--ink-4)' }}>{r.daysOverdue ?? '—'}</td>
+              </tr>
+            ))}
+            {data.length === 0 && (
+              <tr><td colSpan={6} style={{ ...tdStyle, color: 'var(--ink-4)', textAlign: 'center', padding: '24px' }}>No open subjectivities</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </ReportShell>
+  )
+}
+
+// ── Report: License Expirations (WS13) ──────────────────────────────────────
+
+function LicenseExpirationsReport() {
+  const [withinDays, setWithinDays] = useState(60)
+  const { data = [], isLoading, error } = useQuery<LicenseExpirationRow[]>({
+    queryKey: ['report', 'license-expirations', withinDays],
+    queryFn: () => getLicenseExpirations(withinDays),
+  })
+  const expired = data.filter(r => r.status === 'Expired').length
+
+  return (
+    <ReportShell title="License Expirations" isLoading={isLoading} error={error as Error}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 24 }}>
+        <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Expired or expiring within</span>
+        {[30, 60, 90, 180].map(d => (
+          <button key={d} onClick={() => setWithinDays(d)} style={{
+            padding: '3px 10px', fontSize: 12, borderRadius: 'var(--r-sm)', border: '1px solid var(--line)',
+            background: withinDays === d ? 'var(--accent-soft)' : 'var(--surface)',
+            color: withinDays === d ? 'var(--accent-ink)' : 'var(--ink-3)',
+            cursor: 'pointer', fontWeight: withinDays === d ? 600 : 400,
+          }}>{d}d</button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 28 }}>
+        <KpiCard label="Expired" value={expired.toLocaleString()} sub="Agents with an expired license for a state can't bind there" highlight={expired > 0 ? 'warn' : 'good'} />
+        <KpiCard label="Expiring Soon" value={(data.length - expired).toLocaleString()} sub={`Next ${withinDays} days`} />
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--line)' }}>
+              {['Holder', 'Source', 'Type', 'State', 'Number / Carrier', 'Expires', 'Days'].map(h => (
+                <th key={h} style={{ ...thStyle, textAlign: h === 'Days' ? 'right' : 'left' }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map(r => (
+              <tr key={`${r.source}-${r.ownerId}-${r.licenseType}-${r.licenseState}-${r.expirationDate}`} style={{ borderBottom: '1px solid var(--line-2)' }}>
+                <td style={tdStyle}>
+                  {r.source === 'Agent'
+                    ? <Link to={`/agents/${r.ownerId}`} style={{ color: 'var(--accent-ink)', fontWeight: 600 }}>{r.holderName}</Link>
+                    : <Link to="/admin/company-licenses" style={{ color: 'var(--accent-ink)', fontWeight: 600 }}>{r.holderName}</Link>}
+                </td>
+                <td style={{ ...tdStyle, color: 'var(--ink-3)' }}>{r.source}</td>
+                <td style={tdStyle}>{r.licenseType}</td>
+                <td style={tdStyle}>{r.licenseState ?? '—'}</td>
+                <td style={{ ...tdStyle, color: 'var(--ink-3)' }}>{r.licenseNumber ?? '—'}</td>
+                <td style={tdStyle}>{fmtDate(r.expirationDate)}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', color: r.daysUntilExpiration < 0 ? 'var(--bad-fg)' : 'var(--warn-fg)' }}>{r.daysUntilExpiration}</td>
+              </tr>
+            ))}
+            {data.length === 0 && (
+              <tr><td colSpan={7} style={{ ...tdStyle, color: 'var(--ink-4)', textAlign: 'center', padding: '24px' }}>Nothing expired or expiring in this window</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </ReportShell>
+  )
+}
+
 // ── Report: Bound by Period ──────────────────────────────────────────────────
 
 function BoundByPeriodReport() {
@@ -1674,6 +1785,8 @@ const REPORT_CATEGORIES: { label: string; reports: ReportDef[] }[] = [
       { id: 'decline-reasons', label: 'Decline Reasons' },
       { id: 'clearance-overrides', label: 'Clearance Overrides' },
       { id: 'post-bind-follow-up', label: 'Post-Bind Follow-Up' },
+      { id: 'open-subjectivities', label: 'Open Subjectivities' },
+      { id: 'license-expirations', label: 'License Expirations' },
       { id: 'unassigned-program-cleanup', label: 'Unassigned Program Cleanup' },
     ],
   },
@@ -1729,6 +1842,8 @@ function renderReport(id: string) {
     case 'decline-reasons':        return <DeclineReasonReportView />
     case 'clearance-overrides':    return <ClearanceOverrideReportView />
     case 'post-bind-follow-up':    return <PostBindFollowUpReport />
+    case 'open-subjectivities':    return <OpenSubjectivitiesReport />
+    case 'license-expirations':    return <LicenseExpirationsReport />
     case 'unassigned-program-cleanup': return <UnassignedProgramCleanupReport />
     case 'renewals-upcoming':        return <RenewalsUpcomingReport />
     case 'bound-by-period':          return <BoundByPeriodReport />

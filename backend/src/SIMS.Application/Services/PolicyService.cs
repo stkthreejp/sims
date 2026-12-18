@@ -61,7 +61,11 @@ public class PolicyService : IPolicyService
             var s = query.Search.ToLower();
             q = q.Where(p =>
                 p.PolicyNumber.ToLower().Contains(s) ||
-                p.Submission.Insured.DisplayName.ToLower().Contains(s) ||
+                // Insured.DisplayName is computed (not mapped), so EF can't translate it: search
+                // the columns it is built from. Searching the list used to 500.
+                (p.Submission.Insured.CompanyName != null && p.Submission.Insured.CompanyName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.FirstName != null && p.Submission.Insured.FirstName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.LastName != null && p.Submission.Insured.LastName.ToLower().Contains(s)) ||
                 p.Carrier.Name.ToLower().Contains(s));
         }
 
@@ -1223,6 +1227,14 @@ public class PolicyService : IPolicyService
         if (cancellationEffectiveDate < policy.EffectiveDate || cancellationEffectiveDate > policy.ExpirationDate)
             return Result<PolicyTransactionDto>.Failure("INVALID_DATE", "Cancellation date must be within the policy term.");
 
+        // Statutory minimum notice (WS13): fail closed when the state has no rule.
+        var noticeRule = await ResolveNoticeRuleAsync(policy, NoticeRuleType.Cancellation, reason.Code, dto.NoticeMailingDate);
+        if (!noticeRule.IsSuccess)
+            return Result<PolicyTransactionDto>.Failure(noticeRule.ErrorCode!, noticeRule.ErrorMessage!);
+        var noticeDaysProblem = NoticeRequirementRuleResolver.CheckDays(noticeRule.Value!, dto.NoticeRequirementDays, dto.MailingDays);
+        if (noticeDaysProblem is not null)
+            return Result<PolicyTransactionDto>.Failure("NOTICE_BELOW_STATUTORY_MINIMUM", noticeDaysProblem);
+
         var transaction = new PolicyTransaction
         {
             PolicyId = policy.Id,
@@ -1262,6 +1274,10 @@ public class PolicyService : IPolicyService
             CancellationEffectiveDate = cancellationEffectiveDate,
             Method = string.IsNullOrWhiteSpace(dto.Method) ? "Written Notice" : dto.Method.Trim(),
             NoticeTemplateId = dto.NoticeTemplateId,
+            NoticeRuleId = noticeRule.Value!.Id,
+            StatutoryMinimumNoticeDays = noticeRule.Value!.MinimumNoticeDays,
+            StatutoryMinimumMailingDays = noticeRule.Value!.MinimumMailingDays,
+            StatutoryCitation = noticeRule.Value!.Citation,
         };
         transaction.CancellationDetail = detail;
 
@@ -1284,6 +1300,14 @@ public class PolicyService : IPolicyService
                     access.UserId);
                 if (!documentResult.IsSuccess)
                     return Result<PolicyTransactionDto>.Failure(documentResult.ErrorCode ?? "NOTICE_GENERATION_FAILED", documentResult.ErrorMessage ?? "Cancellation notice could not be generated.");
+
+                // A copy of the same Doc Library notice for each loss payee / additional insured,
+                // addressed through the {{Recipient.*}} merge fields.
+                var copies = await GenerateAdditionalInterestNoticeCopiesAsync(documents, noticeTemplateId.Value, policy, transaction, access.UserId);
+                if (!copies.IsSuccess)
+                    return Result<PolicyTransactionDto>.Failure(copies.ErrorCode ?? "NOTICE_GENERATION_FAILED", copies.ErrorMessage ?? "Additional-interest notice copies could not be generated.");
+                detail.AdditionalInterestCopyCount = copies.Value;
+                await Db.SaveChangesAsync();
             }
         }
 
@@ -1328,6 +1352,8 @@ public class PolicyService : IPolicyService
             return Result<PolicyDto>.Failure("CANCELLATION_DETAIL_REQUIRED", "Cancellation notice detail is required before completing cancellation.");
         if (dto.CompletedDate < transaction.CancellationDetail.CancellationEffectiveDate)
             return Result<PolicyDto>.Failure("CANCELLATION_NOT_EFFECTIVE", "Cancellation cannot be completed before the effective cancellation date.");
+        if (transaction.CancellationDetail.MailedDate == null)
+            return Result<PolicyDto>.Failure("PROOF_OF_MAILING_REQUIRED", "Record proof of mailing for the cancellation notice before completing the cancellation.");
 
         var cancellationDate = transaction.CancellationDetail.CancellationEffectiveDate;
         var calculation = await CalculateReturnPremiumAsync(policy, cancellationDate, dto.ReturnPremiumMethod);
@@ -1549,9 +1575,13 @@ public class PolicyService : IPolicyService
         if (policy.CancelledDate.HasValue && dto.ReinstatedDate != policy.CancelledDate.Value)
             return Result<PolicyDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
                 $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
+        // Only a reinstatement made after the latest cancellation blocks this one: a policy that was
+        // cancelled, reinstated and cancelled again can be reinstated again.
+        var latestCancellation = FindBookedCancellation(policy);
         if (policy.Transactions.Any(t => t.TransactionType == TransactionType.Reinstatement
             && t.Status is not (PolicyTransactionStatus.Declined or PolicyTransactionStatus.Withdrawn or PolicyTransactionStatus.Voided)
-            && !t.IsDeleted))
+            && !t.IsDeleted
+            && (latestCancellation == null || t.ProcessedAt > latestCancellation.ProcessedAt)))
             return Result<PolicyDto>.Failure("REINSTATEMENT_ALREADY_EXISTS", "This policy already has an active reinstatement transaction.");
         var authorityGate = await EnsureReinstatementAuthorityAsync(policy, dto, access.UserId, currentUserPermissions ?? Array.Empty<string>());
         if (!authorityGate.IsSuccess)
@@ -1562,7 +1592,7 @@ public class PolicyService : IPolicyService
         var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
         var premiumBefore = policy.TotalPremium;
         // Accounting mirror of the cancellation's return premium (WS11).
-        var bookedCancellation = FindBookedCancellation(policy);
+        var bookedCancellation = latestCancellation;
         var reinstatementCharge = ReturnPremiumCalculator.CalculateReinstatement(
             policy.CancelledDate ?? dto.ReinstatedDate,
             dto.ReinstatedDate,
@@ -1902,6 +1932,12 @@ public class PolicyService : IPolicyService
             return Result<PolicyDto>.Failure("INVALID_DATE", "Non-renewal date must be within the policy term.");
         if (dto.ComplianceChecklist.Any(i => !i.IsCompleted))
             return Result<PolicyDto>.Failure("COMPLIANCE_REVIEW_REQUIRED", "Complete the non-renewal compliance checklist before issuing notice.");
+        var nonRenewalRule = await ResolveNoticeRuleAsync(policy, NoticeRuleType.NonRenewal, null, dto.NoticeMailingDate);
+        if (!nonRenewalRule.IsSuccess)
+            return Result<PolicyDto>.Failure(nonRenewalRule.ErrorCode!, nonRenewalRule.ErrorMessage!);
+        var nonRenewalDaysProblem = NoticeRequirementRuleResolver.CheckDays(nonRenewalRule.Value!, dto.NoticeRequirementDays, dto.MailingDays);
+        if (nonRenewalDaysProblem is not null)
+            return Result<PolicyDto>.Failure("NOTICE_BELOW_STATUTORY_MINIMUM", nonRenewalDaysProblem);
         var authorityGate = await EnsureNonRenewalNoticeAuthorityAsync(policy, dto, access.UserId, currentUserPermissions ?? Array.Empty<string>());
         if (!authorityGate.IsSuccess)
             return Result<PolicyDto>.Failure(authorityGate.ErrorCode!, authorityGate.ErrorMessage!);
@@ -2481,6 +2517,15 @@ public class PolicyService : IPolicyService
             Method = t.CancellationDetail.Method,
             NoticeTemplateId = t.CancellationDetail.NoticeTemplateId,
             NoticeTemplateName = t.CancellationDetail.NoticeTemplate?.Name,
+            StatutoryMinimumNoticeDays = t.CancellationDetail.StatutoryMinimumNoticeDays,
+            StatutoryMinimumMailingDays = t.CancellationDetail.StatutoryMinimumMailingDays,
+            StatutoryCitation = t.CancellationDetail.StatutoryCitation,
+            MailedDate = t.CancellationDetail.MailedDate,
+            ProofOfMailingMethod = t.CancellationDetail.ProofOfMailingMethod,
+            ProofOfMailingReference = t.CancellationDetail.ProofOfMailingReference,
+            ProofOfMailingAttachmentId = t.CancellationDetail.ProofOfMailingAttachmentId,
+            ProofOfMailingRecordedAt = t.CancellationDetail.ProofOfMailingRecordedAt,
+            AdditionalInterestCopyCount = t.CancellationDetail.AdditionalInterestCopyCount,
         },
         NonRenewalDetail = t.NonRenewalDetail == null ? null : new PolicyNonRenewalDetailDto
         {
@@ -2622,6 +2667,111 @@ public class PolicyService : IPolicyService
         var labels = items.Take(3).Select(i => i.Label);
         var suffix = items.Count > 3 ? $" and {items.Count - 3} more" : "";
         return $"Complete required issue documents before issuing this policy: {string.Join(", ", labels)}{suffix}.";
+    }
+
+    private async Task<Result<NoticeRequirementRule>> ResolveNoticeRuleAsync(Policy policy, NoticeRuleType noticeType, string? reasonCode, DateOnly mailingDate)
+    {
+        var state = NoticeRequirementRuleResolver.ToStateCode(policy.Submission?.Insured?.State);
+        var candidates = await Db.Set<NoticeRequirementRule>()
+            .Where(r => r.IsActive && r.StateCode == state && r.NoticeType == noticeType)
+            .ToListAsync();
+        var rule = NoticeRequirementRuleResolver.Resolve(
+            candidates, state, noticeType, policy.LineOfBusiness,
+            NoticeRequirementRuleResolver.IsNonPaymentReason(reasonCode), mailingDate);
+        return rule is null
+            ? Result<NoticeRequirementRule>.Failure("NOTICE_RULE_MISSING", NoticeRequirementRuleService.MissingRuleMessage(state, noticeType))
+            : Result<NoticeRequirementRule>.Success(rule);
+    }
+
+    /// <summary>Additional interests that get their own copy of a cancellation notice: loss payees and additional insureds on the policy's line.</summary>
+    private async Task<Result<int>> GenerateAdditionalInterestNoticeCopiesAsync(
+        IDocumentGenerationService documents,
+        Guid templateId,
+        Policy policy,
+        PolicyTransaction transaction,
+        Guid userId)
+    {
+        var interests = await Db.Set<SubmissionAdditionalInterest>()
+            .AsNoTracking()
+            .Where(i => i.SubmissionId == policy.SubmissionId
+                && !i.IsDeleted
+                && i.LineOfBusiness == policy.LineOfBusiness
+                && (i.LossPayee || i.AdditionalInsured))
+            .OrderBy(i => i.Name)
+            .ToListAsync();
+
+        var count = 0;
+        foreach (var interest in interests)
+        {
+            var role = interest.LossPayee ? "Loss Payee" : "Additional Insured";
+            var recipient = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Recipient.Name"] = interest.Name,
+                ["Recipient.AddressLine1"] = interest.AddressLine1,
+                ["Recipient.AddressLine2"] = interest.AddressLine2,
+                ["Recipient.City"] = interest.City,
+                ["Recipient.State"] = interest.State,
+                ["Recipient.ZipCode"] = interest.ZipCode,
+                ["Recipient.FullAddress"] = string.Join(", ", new[] { interest.AddressLine1, interest.AddressLine2, interest.City, interest.State, interest.ZipCode }
+                    .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim())),
+                ["Recipient.Role"] = role,
+                ["Recipient.IsCopy"] = "Yes",
+            };
+            var copy = await documents.GenerateNoticeCopyAsync(
+                templateId, policy.Id, transaction.Id, DocumentType.CancellationNonRenewal, userId, recipient, $"copy - {interest.Name}");
+            if (!copy.IsSuccess)
+                return Result<int>.Failure(copy.ErrorCode ?? "NOTICE_GENERATION_FAILED", $"Copy for {interest.Name}: {copy.ErrorMessage}");
+            count++;
+        }
+        return Result<int>.Success(count);
+    }
+
+    public async Task<Result<PolicyTransactionDto>> RecordCancellationProofOfMailingAsync(
+        Guid policyId,
+        Guid transactionId,
+        RecordProofOfMailingDto dto,
+        UserAccessScope access)
+    {
+        var policy = await Db.Set<Policy>()
+            .Where(p => p.Id == policyId && !p.IsDeleted)
+            .ForAccessScope(access)
+            .FirstOrDefaultAsync();
+        if (policy == null) return Result<PolicyTransactionDto>.Failure("NOT_FOUND", "Policy not found.");
+
+        var transaction = await Db.Set<PolicyTransaction>()
+            .Include(t => t.CancellationDetail)
+            .Include(t => t.ProcessedBy)
+            .FirstOrDefaultAsync(t => t.Id == transactionId && t.PolicyId == policyId && !t.IsDeleted);
+        if (transaction == null)
+            return Result<PolicyTransactionDto>.Failure("TRANSACTION_NOT_FOUND", "Cancellation transaction not found.");
+        if (transaction.TransactionType != TransactionType.Cancellation || transaction.CancellationDetail == null)
+            return Result<PolicyTransactionDto>.Failure("INVALID_TRANSACTION_TYPE", "Proof of mailing can only be recorded on a cancellation notice.");
+        if (string.IsNullOrWhiteSpace(dto.Method))
+            return Result<PolicyTransactionDto>.Failure("PROOF_METHOD_REQUIRED", "Say how the notice was mailed (for example Certified Mail or Certificate of Mailing).");
+
+        var detail = transaction.CancellationDetail;
+        if (dto.MailedDate < detail.NoticeMailingDate)
+            return Result<PolicyTransactionDto>.Failure("INVALID_MAILED_DATE", "The mailed date can't be before the notice mailing date.");
+        if (dto.MailedDate > detail.NoticeMailingDate)
+            return Result<PolicyTransactionDto>.Failure("NOTICE_MAILED_LATE",
+                $"The notice was mailed after its notice mailing date ({detail.NoticeMailingDate:MM/dd/yyyy}), so the cancellation date no longer gives the required notice. Rescind this notice and issue a new one.");
+        if (dto.AttachmentId.HasValue)
+        {
+            var attachmentExists = await Db.Set<Attachment>().AnyAsync(a => a.Id == dto.AttachmentId.Value && !a.IsDeleted);
+            if (!attachmentExists)
+                return Result<PolicyTransactionDto>.Failure("ATTACHMENT_NOT_FOUND", "The proof-of-mailing attachment was not found.");
+        }
+
+        detail.MailedDate = dto.MailedDate;
+        detail.ProofOfMailingMethod = dto.Method.Trim();
+        detail.ProofOfMailingReference = string.IsNullOrWhiteSpace(dto.Reference) ? null : dto.Reference.Trim();
+        detail.ProofOfMailingAttachmentId = dto.AttachmentId;
+        detail.ProofOfMailingRecordedAt = DateTime.UtcNow;
+        detail.ProofOfMailingRecordedById = access.UserId;
+        detail.UpdatedAt = DateTime.UtcNow;
+        await Db.SaveChangesAsync();
+
+        return Result<PolicyTransactionDto>.Success(MapToTransactionDto(transaction));
     }
 
     private async Task<Result> EnsurePostBindRequirementsCompleteAsync(Guid quoteId, string action)

@@ -91,6 +91,15 @@ public static class WorkflowEventCatalog
         new("AmountApplied", KindNumber, "Gross amount applied to the invoice."),
     ];
 
+    public const string SubjectivitiesOpen = "policy.subjectivities.open";
+
+    /// <summary>Extra fields on the open-subjectivities event (WS13a).</summary>
+    public static readonly IReadOnlyList<WorkflowEventField> SubjectivityFields =
+    [
+        new("OpenSubjectivityCount", KindNumber, "How many subjectivities were still open at bind."),
+        new("SubjectivitiesDueDate", KindDate, "Earliest due date of the open subjectivities (use e.g. SubjectivitiesDueDate-7d for a reminder)."),
+    ];
+
     private const string InvoiceCreated = "invoice.created";
     private const string CashApplied = "payment.cash.applied";
     private const string InvoicePaid = "invoice.paid";
@@ -136,6 +145,8 @@ public static class WorkflowEventCatalog
         list.Add(new(InvoiceCreated, TaskEntityType.PolicyTransaction, "An invoice was created for a policy transaction (bind, endorsement, etc.)."));
         list.Add(new(CashApplied, TaskEntityType.PolicyTransaction, "A payment (receipt) was applied to a policy transaction's invoice, in full or in part."));
         list.Add(new(InvoicePaid, TaskEntityType.PolicyTransaction, "A policy transaction's invoice became fully paid."));
+        list.Add(new(SubjectivitiesOpen, TaskEntityType.PolicyTransaction,
+            "A policy was bound with subjectivities still open. Emails queued from this event are skipped once every subjectivity is cleared."));
         return list;
     }
 
@@ -155,6 +166,8 @@ public static class WorkflowEventCatalog
             fields.AddRange(BillingFields);
         if (def.EventName is CashApplied or InvoicePaid)
             fields.AddRange(PaymentFields);
+        if (def.EventName is SubjectivitiesOpen)
+            fields.AddRange(SubjectivityFields);
         return fields;
     }
 
@@ -164,6 +177,7 @@ public static class WorkflowEventCatalog
             .Concat(EntityFields.Values.SelectMany(f => f))
             .Concat(BillingFields)
             .Concat(PaymentFields)
+            .Concat(SubjectivityFields)
             .Where(f => f.Kind == KindDate)
             .Select(f => f.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

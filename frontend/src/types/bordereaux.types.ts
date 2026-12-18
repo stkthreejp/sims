@@ -135,6 +135,14 @@ export interface BordereauxRun {
   reconciliationSummaryJson: string
   profileSnapshotJson: string
   sourceRowsSnapshotJson: string
+  /** Set once the run is marked sent to the carrier; its rows can then never appear on another run. */
+  submittedAt: string | null
+  submittedById: string | null
+  submissionReference: string | null
+  /** Last undo of a submission (kept for audit). */
+  unsubmittedAt: string | null
+  unsubmittedById: string | null
+  unsubmitReason: string | null
 }
 
 export interface ReconcileBordereauxRunRequest {

@@ -137,7 +137,11 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IFeeCalculationService, FeeCalculationService>();
         services.AddScoped<IFeeAdminService, FeeAdminService>();
         services.AddScoped<ISurplusLinesSetupAdminService, SurplusLinesSetupAdminService>();
+        services.AddScoped<IBinderCapacityService, BinderCapacityService>();
         services.AddScoped<ICompanyLicenseService, CompanyLicenseService>();
+        services.AddScoped<INoticeRequirementRuleService, NoticeRequirementRuleService>();
+        services.AddScoped<IBindRequirementsService, BindRequirementsService>();
+        services.AddScoped<IComplianceReportService, ComplianceReportService>();
         services.AddScoped<ILedgerService, LedgerService>();
         services.AddScoped<ICarrierCommissionService, CarrierCommissionService>();
         services.AddScoped<IAgentCommissionService, AgentCommissionService>();

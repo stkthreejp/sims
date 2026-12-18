@@ -161,9 +161,31 @@ public class BordereauxService : IBordereauxService
             select new PreviewSourceRow(invoice, transaction)
         ).ToListAsync(ct);
 
+        // Once-and-only-once: anything already on a submitted run for this carrier is
+        // out, and anything not yet reported whose reporting date falls before this
+        // period (a late-posted invoice, or a row left off an earlier run) is carried in
+        // so it still reaches the carrier exactly once. The carry-in only reaches back
+        // to the first submitted run of this profile, so history from before SIMS
+        // started reporting doesn't flood the first live bordereau.
+        var reportedInvoiceIds = (await _db.Set<BordereauxReportedItem>()
+                .AsNoTracking()
+                .Where(r => r.CarrierId == profile.CarrierId)
+                .Select(r => r.InvoiceId)
+                .ToListAsync(ct))
+            .ToHashSet();
+        var carryInFloor = await _db.Set<BordereauxRun>()
+            .AsNoTracking()
+            .Where(r => r.BordereauxProfileId == profile.Id && r.Status == BordereauxRunStatus.Submitted)
+            .Select(r => (DateOnly?)r.PeriodStart)
+            .MinAsync(ct);
+        var earliestReportingDate = carryInFloor.HasValue && carryInFloor.Value < periodStart
+            ? carryInFloor.Value
+            : periodStart;
+
         var previewRows = rows
+            .Where(row => !reportedInvoiceIds.Contains(row.Invoice.Id))
             .Select(row => BuildPreviewRow(row.Invoice, row.Transaction, profile))
-            .Where(row => row.ReportingDate >= periodStart && row.ReportingDate <= periodEnd)
+            .Where(row => row.ReportingDate >= earliestReportingDate && row.ReportingDate <= periodEnd)
             .OrderBy(row => row.ReportingDate)
             .ThenBy(row => row.PolicyNumber)
             .ThenBy(row => row.TransactionNumber)
@@ -281,6 +303,10 @@ public class BordereauxService : IBordereauxService
             .FirstOrDefaultAsync(r => r.Id == runId, ct);
         if (run is null)
             return Result<BordereauxRunDto>.Failure("RUN_NOT_FOUND", "Bordereaux run not found.");
+        if (run.Status == BordereauxRunStatus.Submitted)
+            return Result<BordereauxRunDto>.Failure(
+                "RUN_SUBMITTED",
+                "This run has been submitted to the carrier, so its files are locked. Create a new run for any corrections.");
 
         var rows = JsonSerializer.Deserialize<List<BordereauxPremiumPreviewRowDto>>(run.SourceRowsSnapshotJson, SnapshotJsonOptions) ?? [];
         var requiredTabs = ParseStringArray(run.Profile.RequiredTabsJson);
@@ -318,6 +344,177 @@ public class BordereauxService : IBordereauxService
 
         await _db.SaveChangesAsync(ct);
         return Result<BordereauxRunDto>.Success(MapRun(run, run.Profile.Name));
+    }
+
+    public async Task<Result<BordereauxRunDto>> MarkRunSubmittedAsync(
+        Guid runId,
+        MarkBordereauxRunSubmittedRequest request,
+        Guid? submittedById,
+        CancellationToken ct = default)
+    {
+        var run = await _db.Set<BordereauxRun>()
+            .Include(r => r.Profile)
+            .FirstOrDefaultAsync(r => r.Id == runId, ct);
+        if (run is null)
+            return Result<BordereauxRunDto>.Failure("RUN_NOT_FOUND", "Bordereaux run not found.");
+        if (run.Status == BordereauxRunStatus.Submitted)
+            return Result<BordereauxRunDto>.Failure("RUN_ALREADY_SUBMITTED", "This run is already marked as submitted.");
+        if (run.Status != BordereauxRunStatus.Generated)
+            return Result<BordereauxRunDto>.Failure(
+                "RUN_NOT_GENERATED",
+                "Generate the London BDX package before marking the run submitted.");
+        if (ValidationStatus(run.ValidationSummaryJson) == "errors")
+            return Result<BordereauxRunDto>.Failure(
+                "RUN_HAS_VALIDATION_ERRORS",
+                "This run has blocking validation errors. Fix them and create a new run before submitting.");
+
+        var reference = string.IsNullOrWhiteSpace(request.SubmissionReference)
+            ? null
+            : request.SubmissionReference.Trim();
+        if (reference is { Length: > 500 })
+            return Result<BordereauxRunDto>.Failure("INVALID_SUBMISSION_REFERENCE", "Submission reference must be 500 characters or fewer.");
+
+        var rows = JsonSerializer.Deserialize<List<BordereauxPremiumPreviewRowDto>>(run.SourceRowsSnapshotJson, SnapshotJsonOptions) ?? [];
+
+        // Same invoice twice inside one snapshot would be a bug upstream; refuse rather
+        // than silently stamp it once.
+        var duplicateInRun = rows
+            .GroupBy(r => (r.CarrierId, r.InvoiceId))
+            .Where(g => g.Count() > 1)
+            .Select(g => g.First().TransactionNumber)
+            .ToList();
+        if (duplicateInRun.Count > 0)
+            return Result<BordereauxRunDto>.Failure(
+                "DUPLICATE_ROWS_IN_RUN",
+                $"This run lists the same invoice more than once ({string.Join(", ", duplicateInRun)}). Create a new run.");
+
+        var carrierIds = rows.Select(r => r.CarrierId).Distinct().ToList();
+        var invoiceIds = rows.Select(r => r.InvoiceId).Distinct().ToList();
+        var alreadyReported = await _db.Set<BordereauxReportedItem>()
+            .AsNoTracking()
+            .Include(i => i.Run)
+            .Where(i => carrierIds.Contains(i.CarrierId) && invoiceIds.Contains(i.InvoiceId))
+            .ToListAsync(ct);
+        alreadyReported = alreadyReported
+            .Where(i => rows.Any(r => r.CarrierId == i.CarrierId && r.InvoiceId == i.InvoiceId))
+            .ToList();
+        if (alreadyReported.Count > 0)
+            return AlreadyReportedFailure(rows, alreadyReported);
+
+        var now = DateTime.UtcNow;
+        foreach (var row in rows)
+        {
+            _db.Set<BordereauxReportedItem>().Add(new BordereauxReportedItem
+            {
+                BordereauxRunId = run.Id,
+                BordereauxProfileId = run.BordereauxProfileId,
+                CarrierId = row.CarrierId,
+                InvoiceId = row.InvoiceId,
+                PolicyTransactionId = row.PolicyTransactionId,
+                ReportingDate = row.ReportingDate,
+                ReportedAt = now,
+            });
+        }
+
+        run.Status = BordereauxRunStatus.Submitted;
+        run.SubmittedAt = now;
+        run.SubmittedById = submittedById;
+        run.SubmissionReference = reference;
+        run.UpdatedAt = now;
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The unique (carrier, invoice) index caught a run submitted at the same
+            // moment. Nothing was written; tell the user to rebuild from the ledger.
+            return Result<BordereauxRunDto>.Failure(
+                "ALREADY_REPORTED",
+                "Another run containing some of these transactions was submitted at the same time. Create a new run; it will leave out what has already been reported.");
+        }
+
+        return Result<BordereauxRunDto>.Success(MapRun(run, run.Profile.Name));
+    }
+
+    /// <summary>
+    /// Reverses a mark-submitted made in error: removes the run's ledger rows so its
+    /// items count as unreported again (they flow onto the next run), and returns the
+    /// run to Generated. Who, when and why are kept on the run.
+    /// </summary>
+    public async Task<Result<BordereauxRunDto>> UndoRunSubmissionAsync(
+        Guid runId,
+        UndoBordereauxRunSubmissionRequest request,
+        Guid? undoneById,
+        CancellationToken ct = default)
+    {
+        var run = await _db.Set<BordereauxRun>()
+            .Include(r => r.Profile)
+            .FirstOrDefaultAsync(r => r.Id == runId, ct);
+        if (run is null)
+            return Result<BordereauxRunDto>.Failure("RUN_NOT_FOUND", "Bordereaux run not found.");
+        if (run.Status != BordereauxRunStatus.Submitted)
+            return Result<BordereauxRunDto>.Failure("RUN_NOT_SUBMITTED", "This run is not marked as submitted.");
+
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+            return Result<BordereauxRunDto>.Failure("REASON_REQUIRED", "Give a reason for undoing the submission.");
+        if (reason.Length > 500)
+            return Result<BordereauxRunDto>.Failure("INVALID_REASON", "Reason must be 500 characters or fewer.");
+
+        var ledgerRows = await _db.Set<BordereauxReportedItem>()
+            .Where(i => i.BordereauxRunId == run.Id)
+            .ToListAsync(ct);
+        _db.Set<BordereauxReportedItem>().RemoveRange(ledgerRows);
+
+        var now = DateTime.UtcNow;
+        run.Status = BordereauxRunStatus.Generated;
+        run.SubmittedAt = null;
+        run.SubmittedById = null;
+        run.SubmissionReference = null;
+        run.UnsubmittedAt = now;
+        run.UnsubmittedById = undoneById;
+        run.UnsubmitReason = reason;
+        run.UpdatedAt = now;
+
+        await _db.SaveChangesAsync(ct);
+        return Result<BordereauxRunDto>.Success(MapRun(run, run.Profile.Name));
+    }
+
+    private static Result<BordereauxRunDto> AlreadyReportedFailure(
+        IReadOnlyList<BordereauxPremiumPreviewRowDto> rows,
+        IReadOnlyList<BordereauxReportedItem> alreadyReported)
+    {
+        var details = alreadyReported
+            .Select(item =>
+            {
+                var row = rows.First(r => r.CarrierId == item.CarrierId && r.InvoiceId == item.InvoiceId);
+                return $"{row.TransactionNumber} ({row.PolicyNumber}) on run {item.Run.RunNumber} for {item.Run.PeriodStart:yyyy-MM}";
+            })
+            .Take(10)
+            .ToList();
+        var more = alreadyReported.Count > details.Count ? $" and {alreadyReported.Count - details.Count} more" : string.Empty;
+        return Result<BordereauxRunDto>.Failure(
+            "ALREADY_REPORTED",
+            $"{alreadyReported.Count} transaction(s) in this run were already reported to the carrier: {string.Join("; ", details)}{more}. Create a new run; it will leave them out.");
+    }
+
+    private static string? ValidationStatus(string validationSummaryJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(validationSummaryJson) ? "{}" : validationSummaryJson);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("status", out var status)
+                && status.ValueKind == JsonValueKind.String
+                    ? status.GetString()
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public async Task<Result<string>> GetRunFileDownloadUrlAsync(
@@ -723,7 +920,13 @@ public class BordereauxService : IBordereauxService
         run.ValidationSummaryJson,
         run.ReconciliationSummaryJson,
         run.ProfileSnapshotJson,
-        run.SourceRowsSnapshotJson);
+        run.SourceRowsSnapshotJson,
+        run.SubmittedAt,
+        run.SubmittedById,
+        run.SubmissionReference,
+        run.UnsubmittedAt,
+        run.UnsubmittedById,
+        run.UnsubmitReason);
 
     private static BordereauxPremiumPreviewRowDto BuildPreviewRow(Invoice invoice, PolicyTransaction transaction, BordereauxProfile profile)
     {
@@ -1190,6 +1393,17 @@ public class BordereauxService : IBordereauxService
             message = "New business policy has not been issued. Verify the policy packet is complete before submitting this run."
         }));
 
+        var priorPeriodRows = rows.Where(r => r.ReportingDate < periodStart).ToList();
+        warnings.AddRange(priorPeriodRows.Select(row => new
+        {
+            code = "UNREPORTED_PRIOR_PERIOD_ITEM",
+            row.PolicyNumber,
+            row.TransactionNumber,
+            row.LineOfBusiness,
+            row.ReportingDate,
+            message = "Reporting date is before this period and the item has not been on a submitted run, so it is carried into this run."
+        }));
+
         var zeroNbPremiumRows = rows
             .Where(r => r.TransactionType == TransactionType.NewBusiness && r.GrossPremium == 0)
             .ToList();
@@ -1237,6 +1451,7 @@ public class BordereauxService : IBordereauxService
             missingInsuredStateRows = missingStateRows.Count,
             unissuedNewBusinessRows = unissuedNbRows.Count,
             zeroGrossPremiumRows = zeroNbPremiumRows.Count,
+            unreportedPriorPeriodRows = priorPeriodRows.Count,
             missingLondonLobSetupRows = missingLondonRows.Count,
             missingSurplusLinesSetupRows = missingSurplusLinesRows.Count,
             items = errors.Concat(warnings).ToList(),

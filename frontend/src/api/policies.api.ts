@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Policy, PolicyListItem, PolicyTransaction, PolicyTransactionArtifacts, CreateEndorsement, IssueEndorsement, StartEndorsementDraft, EndorsementPreview, IssuePolicy, PolicyIssuancePacket, MarkNonRenewal, NonRenewPolicy, CancelPolicy, LegalComplianceGuidance, CancellationReason, IssueCancellationNotice, CompleteCancellation, ReturnPremiumPreview, ReinstatementPreview, CompleteNonRenewal, ReinstatePolicy, StartRewritePolicy, CompleteRewritePolicy } from '@/types/policy.types'
+import type { Policy, PolicyListItem, PolicyTransaction, PolicyTransactionArtifacts, CreateEndorsement, IssueEndorsement, StartEndorsementDraft, EndorsementPreview, IssuePolicy, PolicyIssuancePacket, MarkNonRenewal, NonRenewPolicy, CancelPolicy, LegalComplianceGuidance, CancellationReason, IssueCancellationNotice, CompleteCancellation, RecordProofOfMailing, ReturnPremiumPreview, ReinstatementPreview, CompleteNonRenewal, ReinstatePolicy, StartRewritePolicy, CompleteRewritePolicy } from '@/types/policy.types'
 import type { Quote } from '@/types/quote.types'
 import type { Note } from '@/types/quote.types'
 import type { PagedResult, QueryParameters } from '@/types/common.types'
@@ -68,6 +68,9 @@ export const policiesApi = {
 
   getReinstatementPreview: (id: string, reinstatedDate: string) =>
     apiClient.get<ReinstatementPreview>(`/policies/${id}/reinstatement-preview`, { params: { reinstatedDate } }).then((r) => r.data),
+
+  recordProofOfMailing: (id: string, txnId: string, data: RecordProofOfMailing) =>
+    apiClient.post<PolicyTransaction>(`/policies/${id}/cancellations/${txnId}/proof-of-mailing`, data).then((r) => r.data),
 
   completeCancellation: (id: string, txnId: string, data: CompleteCancellation) =>
     apiClient.post<Policy>(`/policies/${id}/cancellations/${txnId}/complete`, data).then((r) => r.data),

@@ -391,7 +391,7 @@ public class QuoteService : IQuoteService
         return Result<QuoteDto>.Success(await MapToDtoWithPolicyAsync(quote));
     }
 
-    public async Task<Result<QuoteDto>> BindAsync(Guid id, QuoteBindDto dto, UserAccessScope access)
+    public async Task<Result<QuoteDto>> BindAsync(Guid id, QuoteBindDto dto, UserAccessScope access, IReadOnlyCollection<string>? currentUserPermissions = null)
     {
         var quote = await Db.Set<Quote>()
             .Include(qt => qt.Submission).ThenInclude(s => s.Insured)
@@ -449,6 +449,16 @@ public class QuoteService : IQuoteService
         var controlSummary = await _controlEnforcement.EvaluateQuoteAsync(quote.Id, UnderwritingControlStage.Bind, access.UserId);
         if (controlSummary.HasBlockingResults)
             return Result<QuoteDto>.Failure("UNDERWRITING_CONTROL_BLOCKED", BuildControlBlockMessage("binding", controlSummary.BlockingResults));
+
+        // Bind integrity (WS13/13a): licensing hard-blocks; open Bind-stage checklist items and
+        // Required subjectivities block unless an authority approval lets the quote bind subject to them.
+        var bindRequirements = (IBindRequirementsService?)_sp.GetService(typeof(IBindRequirementsService));
+        if (bindRequirements != null)
+        {
+            var requirementsGate = await EnsureBindRequirementsAsync(bindRequirements, quote, dto, access.UserId, currentUserPermissions ?? Array.Empty<string>());
+            if (requirementsGate is not null)
+                return Result<QuoteDto>.Failure(requirementsGate.Value.Code, requirementsGate.Value.Message);
+        }
 
         // Commission fail-closed (WS5-R Batch 1, A1.1). Absence of a schedule blocks the bind;
         // a deliberate 0%-rate schedule row is the supported path for concede-commission accounts.
@@ -616,6 +626,22 @@ public class QuoteService : IQuoteService
         // search and/or an affidavit, queue post-bind tasks (assigned like other bind tasks).
         await CreateSurplusLinesComplianceTasksAsync(quote, policy, transaction, dto.EffectiveDate);
 
+        // Subjectivities still open at bind get a due date and a follow-up task (WS13a).
+        var openSubjectivities = 0;
+        DateOnly? subjectivitiesDue = null;
+        if (bindRequirements != null)
+        {
+            (openSubjectivities, subjectivitiesDue) = await bindRequirements.StampOpenSubjectivitiesAtBindAsync(quote.Id, dto.BoundDate);
+            if (openSubjectivities > 0)
+            {
+                await AddSurplusLinesTaskAsync(SubjectivityTaskTypeName,
+                    $"Clear the {openSubjectivities} open subjectivit{(openSubjectivities == 1 ? "y" : "ies")} on this policy (due {subjectivitiesDue:MM/dd/yyyy}).",
+                    quote, policy, transaction,
+                    subjectivitiesDue?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                await Db.SaveChangesAsync();
+            }
+        }
+
         await dbTransaction.CommitAsync();
 
         await _workflowEngine.FireEventAsync(
@@ -624,9 +650,73 @@ public class QuoteService : IQuoteService
             quote.Id,
             BuildQuoteContext(quote));
 
+        if (openSubjectivities > 0)
+        {
+            // Notices: attach a workflow email rule (Doc Library email template) to this event to
+            // tell the agent what is outstanding, and/or remind them at SubjectivitiesDueDate-7d.
+            await _workflowEngine.FireEventAsync(
+                WorkflowEventCatalog.SubjectivitiesOpen,
+                TaskEntityType.PolicyTransaction,
+                transaction.Id,
+                new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["PolicyTransactionId"] = transaction.Id,
+                    ["PolicyId"] = policy.Id,
+                    ["TransactionType"] = transaction.TransactionType.ToString(),
+                    ["Status"] = transaction.Status.ToString(),
+                    ["EffectiveDate"] = transaction.EffectiveDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+                    ["OpenSubjectivityCount"] = openSubjectivities,
+                    ["SubjectivitiesDueDate"] = (subjectivitiesDue ?? dto.BoundDate).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+                });
+        }
+
         var dtoResult = MapToDto(quote);
         dtoResult.BoundPolicyId = policy.Id;
         return Result<QuoteDto>.Success(dtoResult);
+    }
+
+    private const string SubjectivityTaskTypeName = "Subjectivities - Follow Up";
+
+    private async Task<(string Code, string Message)?> EnsureBindRequirementsAsync(
+        IBindRequirementsService bindRequirements,
+        Quote quote,
+        QuoteBindDto dto,
+        Guid currentUserId,
+        IReadOnlyCollection<string> currentUserPermissions)
+    {
+        var evaluation = await bindRequirements.EvaluateAsync(quote.Id, dto.BoundDate);
+        if (evaluation.Issues.Count == 0)
+            return null;
+
+        var hardBlocks = evaluation.Issues.Where(i => !i.CanBindSubjectTo).ToList();
+        if (hardBlocks.Count > 0)
+            return (hardBlocks[0].Code, string.Join(" ", hardBlocks.Select(i => i.Message)));
+
+        var open = evaluation.Issues;
+        var labels = open.Take(3).Select(i => i.Label);
+        var suffix = open.Count > 3 ? $" and {open.Count - 3} more" : "";
+        var list = $"{string.Join(", ", labels)}{suffix}";
+        if (!dto.BindSubjectToOpenRequirements)
+            return ("BIND_REQUIREMENTS_INCOMPLETE", $"Complete these before binding: {list}. To bind subject to them, choose \"Bind subject to open items\" (needs underwriting authority).");
+
+        var authorityApproval = (IAuthorityApprovalService?)_sp.GetService(typeof(IAuthorityApprovalService));
+        if (authorityApproval == null)
+            return ("BIND_REQUIREMENTS_INCOMPLETE", $"Complete these before binding: {list}.");
+
+        var authority = await authorityApproval.EvaluateAsync(
+            new AuthorityApprovalEvaluationRequest(
+                AuthorityApprovalTargetType.Quote,
+                quote.Id,
+                "quote.bind.subject-to-open-requirements",
+                "Bind subject to open requirements",
+                AppPermissions.UnderwritingAuthorityApprove,
+                "BindSubjectTo",
+                $"Bind with open items: {list}.",
+                JsonSerializer.Serialize(new { QuoteId = quote.Id, quote.QuoteNumber, OpenItems = open.Select(i => new { i.Kind, i.Label }) }),
+                null),
+            currentUserPermissions,
+            currentUserId);
+        return authority.Allowed ? null : ("AUTHORITY_APPROVAL_REQUIRED", authority.Message);
     }
 
     private const string SlDiligentSearchTaskTypeName = "Surplus Lines - Diligent Search";
@@ -667,7 +757,7 @@ public class QuoteService : IQuoteService
             await Db.SaveChangesAsync();
     }
 
-    private async Task AddSurplusLinesTaskAsync(string taskTypeName, string description, Quote quote, Policy policy, PolicyTransaction transaction)
+    private async Task AddSurplusLinesTaskAsync(string taskTypeName, string description, Quote quote, Policy policy, PolicyTransaction transaction, DateTime? dueDate = null)
     {
         var taskType = await Db.Set<TaskType>()
             .FirstOrDefaultAsync(t => t.Name == taskTypeName && !t.IsDeleted);
@@ -700,7 +790,7 @@ public class QuoteService : IQuoteService
             AssignedRoleExpression = assistantUwId.HasValue ? null : "AssistantUW",
             Status = TaskInstanceStatus.Open,
             Priority = taskType.DefaultPriority,
-            DueDate = DateTime.UtcNow.AddDays(1),
+            DueDate = dueDate ?? DateTime.UtcNow.AddDays(1),
             ReferenceUrl = $"/policies/{policy.Id}",
         });
     }

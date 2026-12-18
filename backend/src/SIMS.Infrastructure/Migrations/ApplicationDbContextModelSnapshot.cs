@@ -2339,6 +2339,72 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("automated_emails", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.BinderCapacityLimit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BinderReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("BlockAtPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<int>("PremiumBasis")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PremiumLimit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("ProgramCarrierLineOfBusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StateCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("WarnAtPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsActive");
+
+                    b.HasIndex("ProgramCarrierLineOfBusinessId", "StateCode", "PeriodStart");
+
+                    b.ToTable("binder_capacity_limits", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2456,6 +2522,61 @@ namespace SIMS.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BordereauxProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BordereauxRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CarrierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InvoiceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PolicyTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ReportingDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BordereauxProfileId");
+
+                    b.HasIndex("BordereauxRunId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("PolicyTransactionId");
+
+                    b.HasIndex("CarrierId", "InvoiceId")
+                        .IsUnique();
+
+                    b.ToTable("bordereaux_reported_items", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2547,6 +2668,26 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SubmissionReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UnsubmitReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("UnsubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UnsubmittedById")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2561,6 +2702,8 @@ namespace SIMS.Infrastructure.Migrations
                     b.HasIndex("ReconciliationStatus");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("SubmittedById");
 
                     b.HasIndex("BordereauxProfileId", "PeriodStart", "PeriodEnd");
 
@@ -6025,6 +6168,89 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("notes", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.NoticeRequirementRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Citation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("citation");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly>("EffectiveDate")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_date");
+
+                    b.Property<DateOnly?>("ExpirationDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiration_date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("LineOfBusiness")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("line_of_business");
+
+                    b.Property<int>("MinimumMailingDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_mailing_days");
+
+                    b.Property<int>("MinimumNoticeDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_notice_days");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("NoticeType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("notice_type");
+
+                    b.Property<string>("ReasonScope")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("reason_scope");
+
+                    b.Property<string>("StateCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("state_code");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StateCode", "NoticeType");
+
+                    b.ToTable("notice_requirement_rules", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.OutboundCommunication", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6316,6 +6542,9 @@ namespace SIMS.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AdditionalInterestCopyCount")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly>("CancellationEffectiveDate")
                         .HasColumnType("date");
 
@@ -6334,6 +6563,9 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<string>("LegalRequirementSnapshotJson")
                         .HasColumnType("text");
 
+                    b.Property<DateOnly?>("MailedDate")
+                        .HasColumnType("date");
+
                     b.Property<int>("MailingDays")
                         .HasColumnType("integer");
 
@@ -6348,11 +6580,31 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<int>("NoticeRequirementDays")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("NoticeRuleId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("NoticeTemplateId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("PolicyTransactionId")
                         .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProofOfMailingAttachmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofOfMailingMethod")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("ProofOfMailingRecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ProofOfMailingRecordedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofOfMailingReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("ReasonCategory")
                         .IsRequired()
@@ -6380,6 +6632,16 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<string>("ResolvedReasonLanguage")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("StatutoryCitation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("StatutoryMinimumMailingDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("StatutoryMinimumNoticeDays")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -8113,6 +8375,11 @@ namespace SIMS.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ClearanceNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("clearance_note");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -8120,6 +8387,10 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
@@ -8132,6 +8403,19 @@ namespace SIMS.Infrastructure.Migrations
                     b.Property<bool>("Satisfied")
                         .HasColumnType("boolean")
                         .HasColumnName("satisfied");
+
+                    b.Property<DateTime?>("SatisfiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("satisfied_at");
+
+                    b.Property<Guid?>("SatisfiedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("satisfied_by_id");
+
+                    b.Property<string>("SatisfiedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("satisfied_by_name");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -11822,6 +12106,17 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("WorkflowEmailAction");
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.BinderCapacityLimit", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.ProgramCarrierLineOfBusiness", "ProgramCarrierLineOfBusiness")
+                        .WithMany()
+                        .HasForeignKey("ProgramCarrierLineOfBusinessId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProgramCarrierLineOfBusiness");
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.HasOne("SIMS.Domain.Entities.Carrier", "Carrier")
@@ -11862,6 +12157,23 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("ProgramConfiguration");
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.Bordereaux.BordereauxRun", "Run")
+                        .WithMany("ReportedItems")
+                        .HasForeignKey("BordereauxRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SIMS.Domain.Entities.Accounting.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Run");
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
                 {
                     b.HasOne("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", "Profile")
@@ -11875,9 +12187,16 @@ namespace SIMS.Infrastructure.Migrations
                         .HasForeignKey("GeneratedById")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SIMS.Domain.Entities.User", "SubmittedBy")
+                        .WithMany()
+                        .HasForeignKey("SubmittedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("GeneratedBy");
 
                     b.Navigation("Profile");
+
+                    b.Navigation("SubmittedBy");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.CarrierAdditionalInterestRate", b =>
@@ -13961,6 +14280,11 @@ namespace SIMS.Infrastructure.Migrations
             modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxProfile", b =>
                 {
                     b.Navigation("Runs");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.Bordereaux.BordereauxRun", b =>
+                {
+                    b.Navigation("ReportedItems");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.Carrier", b =>

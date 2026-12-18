@@ -123,6 +123,9 @@ public class QuoteBindDto
     public DateOnly BoundDate { get; set; }
     public DateOnly EffectiveDate { get; set; }
     public DateOnly ExpirationDate { get; set; }
+
+    /// <summary>Bind even though Bind-stage checklist items or Required subjectivities are open. Needs underwriting authority (WS13a).</summary>
+    public bool BindSubjectToOpenRequirements { get; set; }
 }
 
 public class CommissionOverrideRequest

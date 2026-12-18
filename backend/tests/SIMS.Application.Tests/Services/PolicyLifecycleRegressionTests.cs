@@ -12,6 +12,7 @@ using SIMS.Application.DTOs.Quotes;
 using SIMS.Application.Interfaces.Services;
 using SIMS.Application.Security;
 using SIMS.Application.Services;
+using SIMS.Application.Policies;
 using SIMS.Domain.Entities;
 using SIMS.Domain.Entities.Accounting;
 using SIMS.Domain.Entities.Rating;
@@ -40,6 +41,299 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("POL-TEST-0001", policy.PolicyNumber);
         Assert.Equal(PolicyStatus.Active, policy.Status);
         Assert.Equal(fixture.Quote.TotalPremium, policy.TotalPremium);
+    }
+
+    // ── WS13 / WS13a: subjectivities, licensing, notices ─────────────────────
+
+    private static async Task<QuoteUWWriteupCondition> AddConditionAsync(ApplicationDbContext db, Quote quote, string text, bool required, bool satisfied = false)
+    {
+        var writeup = await db.Set<QuoteUWWriteup>().FirstOrDefaultAsync(w => w.QuoteId == quote.Id);
+        if (writeup == null)
+        {
+            writeup = new QuoteUWWriteup { QuoteId = quote.Id };
+            db.Add(writeup);
+        }
+        var condition = new QuoteUWWriteupCondition { WriteupId = writeup.Id, Writeup = writeup, Text = text, Required = required, Satisfied = satisfied };
+        db.Add(condition);
+        await db.SaveChangesAsync();
+        return condition;
+    }
+
+    [Fact]
+    public async Task QuoteBind_RequiredSubjectivityOpen_Blocks()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddConditionAsync(db, fixture.Quote, "Signed application", required: true);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("BIND_REQUIREMENTS_INCOMPLETE", result.ErrorCode);
+        Assert.Contains("Signed application", result.ErrorMessage);
+        Assert.Empty(await db.Set<Policy>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task QuoteBind_SubjectToOpenRequirements_WithoutAuthority_RequestsApproval()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddConditionAsync(db, fixture.Quote, "Signed application", required: true);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+        var request = BindRequest();
+        request.BindSubjectToOpenRequirements = true;
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, request, UserAccessScope.All(fixture.UserId), []);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("AUTHORITY_APPROVAL_REQUIRED", result.ErrorCode);
+        Assert.Single(await db.Set<AuthorityApprovalRequest>().Where(r => r.TargetId == fixture.Quote.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task QuoteBind_SubjectToOpenRequirements_WithAuthority_BindsAndTracksSubjectivities()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        var required = await AddConditionAsync(db, fixture.Quote, "Signed application", required: true);
+        var postBind = await AddConditionAsync(db, fixture.Quote, "Loss control survey", required: false);
+        await AddConditionAsync(db, fixture.Quote, "Prior loss runs", required: true, satisfied: true);
+        var workflow = new RecordingWorkflowEngineService();
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService(), workflow);
+        var request = BindRequest();
+        request.BindSubjectToOpenRequirements = true;
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, request, UserAccessScope.All(fixture.UserId), [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
+        await db.Entry(required).ReloadAsync();
+        await db.Entry(postBind).ReloadAsync();
+        var due = request.BoundDate.AddDays(BindRequirementsService.DefaultSubjectivityDueDays);
+        Assert.Equal(due, required.DueDate);
+        Assert.Equal(due, postBind.DueDate);
+        Assert.Contains(await db.Set<TaskInstance>().Include(t => t.TaskType).ToListAsync(), t => t.TaskType.Name == "Subjectivities - Follow Up");
+        Assert.Contains(workflow.Events, e => e.EventName == WorkflowEventCatalog.SubjectivitiesOpen);
+
+        var report = await new BindRequirementsService(db, new NoOpQuoteChecklistService())
+            .GetOpenSubjectivitiesReportAsync(due.AddDays(1));
+        Assert.Equal(2, report.Count);
+        Assert.All(report, r => Assert.Equal(1, r.DaysOverdue));
+    }
+
+    [Fact]
+    public async Task QuoteBind_NonRequiredOpenSubjectivity_DoesNotBlock()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddConditionAsync(db, fixture.Quote, "Loss control survey within 30 days", required: false);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
+    }
+
+    [Fact]
+    public async Task SubjectivityClearance_ClearsAfterBind()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        var condition = await AddConditionAsync(db, fixture.Quote, "Loss control survey", required: false);
+        var service = new BindRequirementsService(db, new NoOpQuoteChecklistService());
+
+        var cleared = await service.UpdateClearanceAsync(fixture.Quote.Id, condition.Id,
+            new UpdateSubjectivityClearanceRequest(true, "Survey received 1/15", null), fixture.UserId, "Regression User", UserAccessScope.All(fixture.UserId));
+
+        Assert.True(cleared.IsSuccess, $"{cleared.ErrorCode}: {cleared.ErrorMessage}");
+        Assert.True(cleared.Value!.Satisfied);
+        Assert.Equal("Regression User", cleared.Value.SatisfiedByName);
+        Assert.Equal(0, await service.CountOpenSubjectivitiesAsync(fixture.Quote.Id));
+    }
+
+    private static async Task<Agent> AddAgentAsync(ApplicationDbContext db, QuoteFixture fixture, DateOnly? licenseExpires, string? licenseState)
+    {
+        var agent = new Agent { Name = "Pine Agency", AgencyName = "Pine Agency" };
+        db.Add(agent);
+        if (licenseState != null)
+            db.Add(new AgentComplianceDoc { AgentId = agent.Id, DocType = AgentComplianceDocType.StateLicense, LicenseState = licenseState, ExpirationDate = licenseExpires });
+        fixture.Submission.AgentId = agent.Id;
+        await db.SaveChangesAsync();
+        return agent;
+    }
+
+    [Fact]
+    public async Task QuoteBind_AgentWithoutLicenseForRiskState_Blocks()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddAgentAsync(db, fixture, new DateOnly(2030, 1, 1), "GA");
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("AGENT_LICENSE_MISSING", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task QuoteBind_AgentLicenseExpired_BlocksEvenWithAuthority()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddAgentAsync(db, fixture, new DateOnly(2025, 12, 31), fixture.Insured.State);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+        var request = BindRequest();
+        request.BindSubjectToOpenRequirements = true;
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, request, UserAccessScope.All(fixture.UserId), [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("AGENT_LICENSE_EXPIRED", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task QuoteBind_AgentLicensedForRiskState_Binds()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        await AddAgentAsync(db, fixture, new DateOnly(2030, 1, 1), fixture.Insured.State);
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
+    }
+
+    [Fact]
+    public async Task CancellationNotice_BelowStatutoryMinimum_Fails()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        db.Add(new NoticeRequirementRule { StateCode = "NC", NoticeType = NoticeRuleType.Cancellation, ReasonScope = NoticeRuleReasonScope.NonPayment, MinimumNoticeDays = 15, MinimumMailingDays = 3, Citation = "Test cite", EffectiveDate = new DateOnly(2020, 1, 1) });
+        await db.SaveChangesAsync();
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var tooShort = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 10,
+            MailingDays = 0,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+
+        Assert.False(tooShort.IsSuccess);
+        Assert.Equal("NOTICE_BELOW_STATUTORY_MINIMUM", tooShort.ErrorCode);
+        Assert.Contains("Test cite", tooShort.ErrorMessage);
+
+        var enough = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 15,
+            MailingDays = 3,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(enough.IsSuccess, $"{enough.ErrorCode}: {enough.ErrorMessage}");
+        Assert.Equal(15, enough.Value!.CancellationDetail!.StatutoryMinimumNoticeDays);
+    }
+
+    [Fact]
+    public async Task CancellationNotice_NoRuleForState_FailsClosed()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        db.RemoveRange(await db.Set<NoticeRequirementRule>().ToListAsync());
+        await db.SaveChangesAsync();
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var result = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 10,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("NOTICE_RULE_MISSING", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CompleteCancellation_WithoutProofOfMailing_Fails()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+        var notice = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 10,
+            Method = "Certified Mail",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(notice.IsSuccess, $"{notice.ErrorCode}: {notice.ErrorMessage}");
+
+        var result = await policyService.CompleteCancellationAsync(fixture.Policy.Id, notice.Value!.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, UserAccessScope.All(fixture.UserId));
+        Assert.Equal("PROOF_OF_MAILING_REQUIRED", result.ErrorCode);
+
+        var late = await policyService.RecordCancellationProofOfMailingAsync(fixture.Policy.Id, notice.Value.Id,
+            new RecordProofOfMailingDto { MailedDate = new DateOnly(2026, 6, 3), Method = "Certified Mail" }, UserAccessScope.All(fixture.UserId));
+        Assert.Equal("NOTICE_MAILED_LATE", late.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CancellationNotice_GeneratesCopyForEachLossPayeeAndAdditionalInsured()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var template = new DocumentTemplate { Name = "Cancellation Notice", EntityType = TemplateEntityType.Policy, HtmlContent = "<p>{{Recipient.Name}}</p>", IsActive = true };
+        db.AddRange(
+            template,
+            new SubmissionAdditionalInterest { SubmissionId = fixture.Submission.Id, LineOfBusiness = fixture.Policy.LineOfBusiness, Name = "First Bank", LossPayee = true },
+            new SubmissionAdditionalInterest { SubmissionId = fixture.Submission.Id, LineOfBusiness = fixture.Policy.LineOfBusiness, Name = "Mill Owner LLC", AdditionalInsured = true },
+            new SubmissionAdditionalInterest { SubmissionId = fixture.Submission.Id, LineOfBusiness = fixture.Policy.LineOfBusiness, Name = "WOS Only", WaiverOfSubrogation = true });
+        await db.SaveChangesAsync();
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var notice = await policyService.IssueCancellationNoticeAsync(fixture.Policy.Id, new IssueCancellationNoticeDto
+        {
+            ReasonCode = "NP-01",
+            ReasonInputs = new Dictionary<string, string> { ["AMOUNT_DUE"] = "500.00" },
+            NoticeMailingDate = new DateOnly(2026, 6, 1),
+            NoticeRequirementDays = 10,
+            Method = "Certified Mail",
+            NoticeTemplateId = template.Id,
+        }, UserAccessScope.All(fixture.UserId));
+
+        Assert.True(notice.IsSuccess, $"{notice.ErrorCode}: {notice.ErrorMessage}");
+        var detail = await db.Set<PolicyCancellationDetail>().SingleAsync();
+        Assert.Equal(2, detail.AdditionalInterestCopyCount);
+        Assert.Equal(3, await db.Set<Attachment>().CountAsync(a => a.PolicyTransactionId == notice.Value!.Id));
+    }
+
+    [Fact]
+    public void NoticeRuleResolver_MostSpecificRuleWins()
+    {
+        var any = new NoticeRequirementRule { StateCode = "GA", NoticeType = NoticeRuleType.Cancellation, MinimumNoticeDays = 30, EffectiveDate = new DateOnly(2020, 1, 1) };
+        var nonPay = new NoticeRequirementRule { StateCode = "GA", NoticeType = NoticeRuleType.Cancellation, ReasonScope = NoticeRuleReasonScope.NonPayment, MinimumNoticeDays = 10, EffectiveDate = new DateOnly(2020, 1, 1) };
+        var glOnly = new NoticeRequirementRule { StateCode = "GA", NoticeType = NoticeRuleType.Cancellation, LineOfBusiness = PolicyLineOfBusiness.GeneralLiability, MinimumNoticeDays = 45, EffectiveDate = new DateOnly(2020, 1, 1) };
+        var rules = new[] { any, nonPay, glOnly };
+        var asOf = new DateOnly(2026, 6, 1);
+
+        Assert.Same(nonPay, NoticeRequirementRuleResolver.Resolve(rules, "Georgia", NoticeRuleType.Cancellation, PolicyLineOfBusiness.InlandMarine, true, asOf));
+        Assert.Same(any, NoticeRequirementRuleResolver.Resolve(rules, "GA", NoticeRuleType.Cancellation, PolicyLineOfBusiness.InlandMarine, false, asOf));
+        Assert.Same(glOnly, NoticeRequirementRuleResolver.Resolve(rules, "ga", NoticeRuleType.Cancellation, PolicyLineOfBusiness.GeneralLiability, true, asOf));
+        Assert.Null(NoticeRequirementRuleResolver.Resolve(rules, "AL", NoticeRuleType.Cancellation, PolicyLineOfBusiness.GeneralLiability, true, asOf));
+        Assert.Null(NoticeRequirementRuleResolver.Resolve(rules, "GA", NoticeRuleType.NonRenewal, PolicyLineOfBusiness.GeneralLiability, true, asOf));
     }
 
     [Fact]
@@ -472,7 +766,8 @@ public class PolicyLifecycleRegressionTests
         var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("SURPLUS_LINES_LICENSE_EXPIRED", result.ErrorCode);
+        // The WS13 bind-requirements gate (SL_BROKER_LICENSE_EXPIRED) runs first; this guard backs it up at issue/endorsement.
+        Assert.EndsWith("LICENSE_EXPIRED", result.ErrorCode);
     }
 
     [Fact]
@@ -1027,6 +1322,23 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal("policy.transaction.completed", Assert.Single(history).EventName);
     }
 
+    [Theory]
+    [InlineData("logistics")]
+    [InlineData("oden")]
+    public async Task PolicyList_SearchByInsuredOrCarrier_Translates(string search)
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var policyService = CreatePolicyService(db, new RecordingInvoicingService());
+
+        var result = await policyService.GetAllAsync(
+            new QueryParameters { Search = search },
+            UserAccessScope.All(fixture.UserId));
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(fixture.Policy.Id, Assert.Single(result.Items).Id);
+    }
+
     [Fact]
     public async Task Endorsement_CanBeCreatedAndIssued()
     {
@@ -1312,6 +1624,45 @@ public class PolicyLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task CancelReinstateCancel_CanBeReinstatedAgain()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBoundPolicyAsync(db);
+        var invoicing = new RecordingInvoicingService();
+        var policyService = CreatePolicyService(db, invoicing);
+        var scope = UserAccessScope.All(fixture.UserId);
+        var originalTotal = fixture.Policy.TotalPremium;
+
+        var first = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 6, 21));
+        Assert.True((await policyService.CompleteCancellationAsync(fixture.Policy.Id, first.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, scope)).IsSuccess);
+        var firstReinstatement = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = new DateOnly(2026, 7, 1),
+            Reason = "Payment received",
+        }, scope, [AppPermissions.UnderwritingAuthorityApprove]);
+        Assert.True(firstReinstatement.IsSuccess, $"{firstReinstatement.ErrorCode}: {firstReinstatement.ErrorMessage}");
+
+        var second = await IssueTestCancellationNoticeAsync(policyService, fixture, new DateOnly(2026, 8, 21));
+        var secondCancel = await policyService.CompleteCancellationAsync(fixture.Policy.Id, second.Id,
+            new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 9, 1) }, scope);
+        Assert.True(secondCancel.IsSuccess, $"{secondCancel.ErrorCode}: {secondCancel.ErrorMessage}");
+
+        var secondReinstatement = await policyService.ReinstateAsync(fixture.Policy.Id, new ReinstatePolicyDto
+        {
+            ReinstatedDate = fixture.Policy.CancelledDate!.Value,
+            Reason = "Payment received again",
+        }, scope, [AppPermissions.UnderwritingAuthorityApprove]);
+
+        Assert.True(secondReinstatement.IsSuccess, $"{secondReinstatement.ErrorCode}: {secondReinstatement.ErrorMessage}");
+        Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
+        Assert.Equal(4, invoicing.BindRequests.Count);
+        Assert.Equal(0m, invoicing.BindRequests.Sum(r => r.GrossPremium));
+        Assert.Equal(-invoicing.BindRequests[2].GrossPremium, invoicing.BindRequests[3].GrossPremium);
+        Assert.Equal(originalTotal, fixture.Policy.TotalPremium);
+    }
+
+    [Fact]
     public async Task Reinstatement_AfterTheCancellationDateIsRejectedAsARewrite()
     {
         await using var db = CreateDb();
@@ -1386,7 +1737,19 @@ public class PolicyLifecycleRegressionTests
             Method = "Certified Mail",
         }, UserAccessScope.All(fixture.UserId));
         Assert.True(notice.IsSuccess, $"{notice.ErrorCode}: {notice.ErrorMessage}");
+        await RecordTestProofOfMailingAsync(policyService, fixture, notice.Value!);
         return notice.Value!;
+    }
+
+    private static async Task RecordTestProofOfMailingAsync(PolicyService policyService, PolicyFixture fixture, PolicyTransactionDto notice)
+    {
+        var proof = await policyService.RecordCancellationProofOfMailingAsync(fixture.Policy.Id, notice.Id, new RecordProofOfMailingDto
+        {
+            MailedDate = notice.CancellationDetail!.NoticeMailingDate,
+            Method = "Certified Mail",
+            Reference = "9400-TEST",
+        }, UserAccessScope.All(fixture.UserId));
+        Assert.True(proof.IsSuccess, $"{proof.ErrorCode}: {proof.ErrorMessage}");
     }
 
     [Fact]
@@ -2089,6 +2452,7 @@ public class PolicyLifecycleRegressionTests
         }, UserAccessScope.All(fixture.UserId));
         Assert.True(notice.IsSuccess);
 
+        await RecordTestProofOfMailingAsync(policyService, fixture, notice.Value!);
         var result = await policyService.CompleteCancellationAsync(
             fixture.Policy.Id,
             notice.Value!.Id,
@@ -2133,6 +2497,7 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(PolicyTransactionStatus.Voided, transaction.Status);
         Assert.Equal(PolicyStatus.Active, fixture.Policy.Status);
 
+        await RecordTestProofOfMailingAsync(policyService, fixture, notice.Value!);
         var complete = await policyService.CompleteCancellationAsync(
             fixture.Policy.Id, notice.Value!.Id, new CompleteCancellationDto { CompletedDate = new DateOnly(2026, 7, 1) }, UserAccessScope.All(fixture.UserId));
         Assert.False(complete.IsSuccess);
@@ -2158,6 +2523,7 @@ public class PolicyLifecycleRegressionTests
         }, UserAccessScope.All(fixture.UserId));
         Assert.True(notice.IsSuccess);
 
+        await RecordTestProofOfMailingAsync(policyService, fixture, notice.Value!);
         var result = await policyService.CompleteCancellationAsync(
             fixture.Policy.Id,
             notice.Value!.Id,
@@ -3441,6 +3807,8 @@ public class PolicyLifecycleRegressionTests
         var services = new ServiceCollection()
             .AddSingleton<DbContext>(db)
             .AddSingleton<IInvoicingService>(invoicing)
+            .AddSingleton<IBindRequirementsService>(new BindRequirementsService(db, new NoOpQuoteChecklistService()))
+            .AddSingleton<IAuthorityApprovalService>(new AuthorityApprovalService(db))
             .BuildServiceProvider();
 
         return new QuoteService(
@@ -3756,6 +4124,11 @@ public class PolicyLifecycleRegressionTests
 
         db.AddRange(quoteFixture.User, quoteFixture.Carrier, quoteFixture.Insured, quoteFixture.Submission, quoteFixture.Quote, policy);
         db.Add(NonFilingSurplusLinesSetup(quoteFixture.Insured.State));
+        // WS13: notices fail closed without a statutory rule for the state. 0 days keeps the
+        // existing lifecycle tests about their own subject; the minimum checks have their own tests.
+        db.AddRange(
+            new NoticeRequirementRule { StateCode = SIMS.Application.Policies.NoticeRequirementRuleResolver.ToStateCode(quoteFixture.Insured.State), NoticeType = NoticeRuleType.Cancellation, EffectiveDate = new DateOnly(2020, 1, 1) },
+            new NoticeRequirementRule { StateCode = SIMS.Application.Policies.NoticeRequirementRuleResolver.ToStateCode(quoteFixture.Insured.State), NoticeType = NoticeRuleType.NonRenewal, EffectiveDate = new DateOnly(2020, 1, 1) });
         await db.SaveChangesAsync();
         return new PolicyFixture(quoteFixture.UserId, quoteFixture.Insured, quoteFixture.Submission, quoteFixture.Quote, policy);
     }
@@ -4114,7 +4487,7 @@ public class PolicyLifecycleRegressionTests
         public Task<Result<QuoteDto>> ApplyCommissionOverrideAsync(Guid id, CommissionOverrideRequest req, UserAccessScope access)
             => throw new NotSupportedException();
 
-        public Task<Result<QuoteDto>> BindAsync(Guid id, QuoteBindDto dto, UserAccessScope access)
+        public Task<Result<QuoteDto>> BindAsync(Guid id, QuoteBindDto dto, UserAccessScope access, IReadOnlyCollection<string>? currentUserPermissions = null)
             => throw new NotSupportedException();
 
         public Task<Result> DeleteAsync(Guid id, UserAccessScope access)

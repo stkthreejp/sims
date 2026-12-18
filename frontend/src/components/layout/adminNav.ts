@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Users, KeyRound, Boxes, Handshake, ShieldCheck, Hash, FileCheck2, BadgeCheck, BookOpenCheck,
   LayoutTemplate, Sliders, FlaskConical, Receipt, FileBarChart2, ListChecks, GitMerge, Calendar,
-  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server, HandCoins, Mail,
+  AlertOctagon, Database, Settings2, Bot, Scale, FileStack, Calculator, Workflow, Server, HandCoins, Mail, Gauge,
 } from 'lucide-react'
 import type { usePermissions } from '@/hooks/usePermissions'
 
@@ -46,6 +46,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { to: '/admin/programs', label: 'Programs', icon: Boxes, description: 'Program > Carrier > LOB > State setup.', visible: (p) => p.canManageUnderwritingControls },
       { to: '/admin/underwriting-controls', label: 'UW Controls', icon: ShieldCheck, description: 'Rules, blockers, referrals and document checklists.', visible: (p) => p.canManageUnderwritingControls },
       { to: '/admin/intermediaries', label: 'Intermediaries', icon: Handshake, description: 'Broker records and brokerage setup.', visible: (p) => p.canManageSystem },
+      { to: '/admin/binder-capacity', label: 'Binder Capacity', icon: Gauge, description: 'Written premium against binder limits.', visible: (p) => p.canManageSystem },
       { to: '/admin/policy-numbers', label: 'Policy Numbers', icon: Hash, description: 'Policy number assignment by carrier, line and state.', visible: (p) => p.canManageUnderwriting },
     ],
   },
@@ -57,6 +58,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { to: '/admin/surplus-lines', label: 'Surplus Lines', icon: FileCheck2, description: 'State filing broker, license, wording and fees.', visible: (p) => p.canManageSystem },
       { to: '/admin/company-licenses', label: 'Company Licenses', icon: BadgeCheck, description: 'Surplus lines licenses for SMM and brokers.', visible: (p) => p.canManageSystem },
+      { to: '/admin/notice-rules', label: 'Notice Rules', icon: Calendar, description: 'Statutory minimum notice days for cancellations and non-renewals.', visible: (p) => p.canManageSystem },
       { to: '/admin/legal-requirements', label: 'Legal Tracker', icon: BookOpenCheck, description: 'Cancellation and non-renewal requirements.', visible: (p) => p.canManageSystem },
     ],
   },
