@@ -139,6 +139,10 @@ export interface BordereauxRun {
   submittedAt: string | null
   submittedById: string | null
   submissionReference: string | null
+  /** Last undo of a submission (kept for audit). */
+  unsubmittedAt: string | null
+  unsubmittedById: string | null
+  unsubmitReason: string | null
 }
 
 export interface ReconcileBordereauxRunRequest {

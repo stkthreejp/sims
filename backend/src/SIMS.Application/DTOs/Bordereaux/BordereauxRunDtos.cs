@@ -28,7 +28,10 @@ public record BordereauxRunDto(
     string SourceRowsSnapshotJson,
     DateTime? SubmittedAt = null,
     Guid? SubmittedById = null,
-    string? SubmissionReference = null);
+    string? SubmissionReference = null,
+    DateTime? UnsubmittedAt = null,
+    Guid? UnsubmittedById = null,
+    string? UnsubmitReason = null);
 
 public record CreatePremiumBordereauxRunRequest(
     DateOnly PeriodStart,
@@ -44,6 +47,10 @@ public record ReconcileBordereauxRunRequest(
 /// <summary>Optional note recorded when a run is marked sent to the carrier (e.g. the email subject or date sent).</summary>
 public record MarkBordereauxRunSubmittedRequest(
     string? SubmissionReference);
+
+/// <summary>Why a submission is being undone (required, kept on the run for audit).</summary>
+public record UndoBordereauxRunSubmissionRequest(
+    string? Reason);
 
 public enum BordereauxRunFileKind
 {

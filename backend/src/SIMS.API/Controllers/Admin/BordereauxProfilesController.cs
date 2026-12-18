@@ -125,6 +125,24 @@ public class BordereauxProfilesController : ControllerBase
         };
     }
 
+    [HttpPost("premium-runs/{runId:guid}/undo-submission")]
+    public async Task<IActionResult> UndoPremiumRunSubmission(
+        Guid runId,
+        [FromBody] UndoBordereauxRunSubmissionRequest? request,
+        CancellationToken ct)
+    {
+        var result = await _service.UndoRunSubmissionAsync(runId, request ?? new UndoBordereauxRunSubmissionRequest(null), CurrentUserId, ct);
+        if (result.IsSuccess)
+            return Ok(result.Value);
+
+        return result.ErrorCode switch
+        {
+            "RUN_NOT_FOUND" => NotFound(new { result.ErrorCode, result.ErrorMessage }),
+            "RUN_NOT_SUBMITTED" => Conflict(new { result.ErrorCode, result.ErrorMessage }),
+            _ => BadRequest(new { result.ErrorCode, result.ErrorMessage }),
+        };
+    }
+
     [HttpGet("premium-runs/{runId:guid}/csv")]
     public async Task<IActionResult> GetPremiumRunCsv(Guid runId, CancellationToken ct)
     {

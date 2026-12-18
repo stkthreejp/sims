@@ -28,6 +28,10 @@ public class BordereauxRun : BaseEntity
     public DateTime? SubmittedAt { get; set; }
     public Guid? SubmittedById { get; set; }
     public string? SubmissionReference { get; set; }
+    /// <summary>Last time a submission was undone (who, when, why). Kept for audit.</summary>
+    public DateTime? UnsubmittedAt { get; set; }
+    public Guid? UnsubmittedById { get; set; }
+    public string? UnsubmitReason { get; set; }
 
     public BordereauxProfile Profile { get; set; } = null!;
     public User? GeneratedBy { get; set; }

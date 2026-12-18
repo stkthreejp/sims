@@ -75,6 +75,12 @@ export const markBordereauxRunSubmitted = (
     submissionReference: submissionReference ?? null,
   }).then((r) => r.data)
 
+export const undoBordereauxRunSubmission = (
+  runId: string,
+  reason: string,
+): Promise<BordereauxRun> =>
+  apiClient.post<BordereauxRun>(`${BASE}/premium-runs/${runId}/undo-submission`, { reason }).then((r) => r.data)
+
 export const downloadBordereauxRunCsv = async (runId: string): Promise<void> => {
   const res = await apiClient.get<Blob>(`${BASE}/premium-runs/${runId}/csv`, { responseType: 'blob' })
   const disposition = res.headers['content-disposition'] as string | undefined

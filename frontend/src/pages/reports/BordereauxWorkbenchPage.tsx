@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Lock, RefreshCcw, Save, Search, Send } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Lock, RefreshCcw, Save, Search, Send, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   createBordereauxPremiumRun,
@@ -14,6 +14,7 @@ import {
   getLondonBordereauxDownloadUrl,
   markBordereauxRunSubmitted,
   reconcileBordereauxRun,
+  undoBordereauxRunSubmission,
 } from '@/api/bordereaux.api'
 import type {
   BordereauxPremiumPreview,
@@ -409,6 +410,32 @@ export function BordereauxWorkbenchPage() {
     markSubmitted.mutate({ runId: run.id, reference: reference.trim() || null })
   }
 
+  const undoSubmission = useMutation({
+    mutationFn: ({ runId, reason }: { runId: string; reason: string }) => undoBordereauxRunSubmission(runId, reason),
+    onSuccess: (run) => {
+      toast.success(`Run ${run.runNumber} is no longer marked submitted. Its rows will show as unreported again.`)
+      queryClient.setQueryData(['bordereaux', 'run', run.id], run)
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'runs', profileId] })
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'preview'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not undo the submission')),
+  })
+
+  const confirmUndoSubmission = (run: BordereauxRun) => {
+    const reason = window.prompt(
+      `Undo the submission of run ${run.runNumber}?\n\n`
+        + 'Only do this if the run was not actually sent to the carrier. Its rows become unreported again and will go on the next run.\n\n'
+        + 'Reason (required):',
+      '',
+    )
+    if (reason === null) return
+    if (!reason.trim()) {
+      toast.error('A reason is required to undo a submission')
+      return
+    }
+    undoSubmission.mutate({ runId: run.id, reason: reason.trim() })
+  }
+
   const downloadFile = useMutation({
     mutationFn: async ({ run, kind }: { run: BordereauxRun; kind: 'london' | 'accountCurrent' }) => {
       const url = kind === 'london'
@@ -537,6 +564,17 @@ export function BordereauxWorkbenchPage() {
                   return (
                     <>
                       {isSubmitted && <SubmittedPill />}
+                      {isSubmitted && (
+                        <button
+                          className="sd-btn outline"
+                          disabled={undoSubmission.isPending}
+                          title="Use only if this run was not actually sent to the carrier"
+                          onClick={() => confirmUndoSubmission(selectedRun)}
+                        >
+                          <Undo2 size={14} />
+                          Undo Submission
+                        </button>
+                      )}
                       {!isSubmitted && (
                         <button
                           className="sd-btn outline"
@@ -594,6 +632,12 @@ export function BordereauxWorkbenchPage() {
                 <Metric label="AC Rows" value={String(selectedRun.accountCurrentRowCount)} />
                 <Metric label="Status" value={selectedRun.status} />
               </div>
+              {selectedRun.status !== 'Submitted' && selectedRun.unsubmittedAt && (
+                <div style={{ marginBottom: 12, color: 'var(--ink-3)', fontSize: 12 }}>
+                  Submission undone on {new Date(selectedRun.unsubmittedAt).toLocaleString('en-US')}
+                  {selectedRun.unsubmitReason ? `: ${selectedRun.unsubmitReason}` : ''}.
+                </div>
+              )}
               {selectedRun.status === 'Submitted' && (
                 <div style={{ marginBottom: 12, color: 'var(--ink-3)', fontSize: 12 }}>
                   Sent to carrier{selectedRun.submittedAt ? ` on ${new Date(selectedRun.submittedAt).toLocaleString('en-US')}` : ''}

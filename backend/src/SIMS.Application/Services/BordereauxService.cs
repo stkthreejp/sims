@@ -438,6 +438,50 @@ public class BordereauxService : IBordereauxService
         return Result<BordereauxRunDto>.Success(MapRun(run, run.Profile.Name));
     }
 
+    /// <summary>
+    /// Reverses a mark-submitted made in error: removes the run's ledger rows so its
+    /// items count as unreported again (they flow onto the next run), and returns the
+    /// run to Generated. Who, when and why are kept on the run.
+    /// </summary>
+    public async Task<Result<BordereauxRunDto>> UndoRunSubmissionAsync(
+        Guid runId,
+        UndoBordereauxRunSubmissionRequest request,
+        Guid? undoneById,
+        CancellationToken ct = default)
+    {
+        var run = await _db.Set<BordereauxRun>()
+            .Include(r => r.Profile)
+            .FirstOrDefaultAsync(r => r.Id == runId, ct);
+        if (run is null)
+            return Result<BordereauxRunDto>.Failure("RUN_NOT_FOUND", "Bordereaux run not found.");
+        if (run.Status != BordereauxRunStatus.Submitted)
+            return Result<BordereauxRunDto>.Failure("RUN_NOT_SUBMITTED", "This run is not marked as submitted.");
+
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+            return Result<BordereauxRunDto>.Failure("REASON_REQUIRED", "Give a reason for undoing the submission.");
+        if (reason.Length > 500)
+            return Result<BordereauxRunDto>.Failure("INVALID_REASON", "Reason must be 500 characters or fewer.");
+
+        var ledgerRows = await _db.Set<BordereauxReportedItem>()
+            .Where(i => i.BordereauxRunId == run.Id)
+            .ToListAsync(ct);
+        _db.Set<BordereauxReportedItem>().RemoveRange(ledgerRows);
+
+        var now = DateTime.UtcNow;
+        run.Status = BordereauxRunStatus.Generated;
+        run.SubmittedAt = null;
+        run.SubmittedById = null;
+        run.SubmissionReference = null;
+        run.UnsubmittedAt = now;
+        run.UnsubmittedById = undoneById;
+        run.UnsubmitReason = reason;
+        run.UpdatedAt = now;
+
+        await _db.SaveChangesAsync(ct);
+        return Result<BordereauxRunDto>.Success(MapRun(run, run.Profile.Name));
+    }
+
     private static Result<BordereauxRunDto> AlreadyReportedFailure(
         IReadOnlyList<BordereauxPremiumPreviewRowDto> rows,
         IReadOnlyList<BordereauxReportedItem> alreadyReported)
@@ -879,7 +923,10 @@ public class BordereauxService : IBordereauxService
         run.SourceRowsSnapshotJson,
         run.SubmittedAt,
         run.SubmittedById,
-        run.SubmissionReference);
+        run.SubmissionReference,
+        run.UnsubmittedAt,
+        run.UnsubmittedById,
+        run.UnsubmitReason);
 
     private static BordereauxPremiumPreviewRowDto BuildPreviewRow(Invoice invoice, PolicyTransaction transaction, BordereauxProfile profile)
     {

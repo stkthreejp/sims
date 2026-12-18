@@ -40,6 +40,7 @@ public class BordereauxRunConfiguration : IEntityTypeConfiguration<BordereauxRun
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(x => x.SubmissionReference).HasMaxLength(500);
+        builder.Property(x => x.UnsubmitReason).HasMaxLength(500);
 
         builder.HasOne(x => x.SubmittedBy)
             .WithMany()

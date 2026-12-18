@@ -1218,6 +1218,41 @@ public class BordereauxServiceTests
         Assert.Equal(BordereauxRunStatus.Generated, secondRun.Status);
     }
 
+    [Fact]
+    public async Task UndoRunSubmissionAsync_ReleasesItemsAndKeepsAudit()
+    {
+        await using var db = CreateDb();
+        var (program, carrier) = await SeedProgramCarrierAsync(db);
+        var service = new BordereauxService(db, new FakeBlobStorageService());
+        var profile = await service.CreateProfileAsync(ValidRequest(program.Id, carrier.Id));
+        await SeedPolicyTransactionWithInvoiceAsync(db, program, carrier, TransactionType.NewBusiness, new DateOnly(2026, 4, 8), new DateOnly(2026, 4, 8), "LLY-GL-26-00001-00", "GA", 1000m, 250m);
+        var first = await CreateGeneratedRunAsync(service, profile.Value!.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(first.Id, new MarkBordereauxRunSubmittedRequest("sent"), null)).IsSuccess);
+        var undoer = Guid.NewGuid();
+
+        var noReason = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest("  "), undoer);
+        Assert.False(noReason.IsSuccess);
+        Assert.Equal("REASON_REQUIRED", noReason.ErrorCode);
+
+        var undone = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest(" Marked the wrong run "), undoer);
+
+        Assert.True(undone.IsSuccess, undone.ErrorMessage);
+        Assert.Equal(BordereauxRunStatus.Generated, undone.Value!.Status);
+        Assert.Null(undone.Value.SubmittedAt);
+        Assert.Equal(undoer, undone.Value.UnsubmittedById);
+        Assert.Equal("Marked the wrong run", undone.Value.UnsubmitReason);
+        Assert.Empty(await db.Set<SIMS.Domain.Entities.Bordereaux.BordereauxReportedItem>().ToListAsync());
+
+        // The item is unreported again: it shows on the preview and another run can take it.
+        Assert.Single((await service.GetPremiumPreviewAsync(profile.Value.Id, AprStart, AprEnd)).Value!.Rows);
+        var second = await CreateGeneratedRunAsync(service, profile.Value.Id, AprStart, AprEnd);
+        Assert.True((await service.MarkRunSubmittedAsync(second.Id, new MarkBordereauxRunSubmittedRequest(null), null)).IsSuccess);
+
+        var again = await service.UndoRunSubmissionAsync(first.Id, new UndoBordereauxRunSubmissionRequest("x"), undoer);
+        Assert.False(again.IsSuccess);
+        Assert.Equal("RUN_NOT_SUBMITTED", again.ErrorCode);
+    }
+
     private static UpsertBordereauxProfileRequest ValidRequest(Guid programId, Guid carrierId) => new(
         Name: "BRACE London BDX",
         ProgramConfigurationId: programId,

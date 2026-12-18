@@ -24,6 +24,7 @@ public interface IBordereauxService
     Task<Result<BordereauxRunDto>> ReconcilePremiumRunAsync(Guid runId, ReconcileBordereauxRunRequest request, CancellationToken ct = default);
     Task<Result<BordereauxRunDto>> GeneratePremiumExportPackageAsync(Guid runId, Guid? generatedById, CancellationToken ct = default);
     Task<Result<BordereauxRunDto>> MarkRunSubmittedAsync(Guid runId, MarkBordereauxRunSubmittedRequest request, Guid? submittedById, CancellationToken ct = default);
+    Task<Result<BordereauxRunDto>> UndoRunSubmissionAsync(Guid runId, UndoBordereauxRunSubmissionRequest request, Guid? undoneById, CancellationToken ct = default);
     Task<Result<string>> GetRunFileDownloadUrlAsync(Guid runId, BordereauxRunFileKind fileKind, CancellationToken ct = default);
     Task<Result<IReadOnlyList<BordereauxPremiumPreviewRowDto>>> GetRunSourceRowsAsync(Guid runId, CancellationToken ct = default);
 }
