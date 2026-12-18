@@ -262,6 +262,7 @@ public class SurplusLinesSetupAdminServiceTests
         await AddProgramPathAsync(db, program.Id, carrier.Id, PolicyLineOfBusiness.InlandMarine, "NC");
         var statePayee = await AddStatePayeeAsync(db, "NC");
 
+        var taxFee = await AddTaxFeeAsync(db);
         var service = new SurplusLinesSetupAdminService(db);
         var source = await service.CreateAsync(new UpsertSurplusLinesStateSetupRequest(
             "NC",
@@ -286,7 +287,7 @@ public class SurplusLinesSetupAdminServiceTests
             "NC notice",
             "NC paperwork",
             "NC filing notes",
-            null,
+            taxFee.Id,
             null,
             null,
             StatePayeeId: statePayee.Id));
@@ -340,6 +341,7 @@ public class SurplusLinesSetupAdminServiceTests
         // F15: the payee that receives the SL tax payable is owned by the linked fee (fee engine
         // is the payee SOT), so the SL setup no longer requires its own vendor payee.
         await using var db = CreateDb();
+        var taxFee = await AddTaxFeeAsync(db);
         var service = new SurplusLinesSetupAdminService(db);
 
         var result = await service.CreateAsync(new UpsertSurplusLinesStateSetupRequest(
@@ -365,7 +367,7 @@ public class SurplusLinesSetupAdminServiceTests
             null,
             null,
             null,
-            null,
+            taxFee.Id,
             null,
             null,
             CreateFilingPayable: true));
@@ -381,6 +383,7 @@ public class SurplusLinesSetupAdminServiceTests
         db.Add(statePayee);
         await db.SaveChangesAsync();
 
+        var taxFee = await AddTaxFeeAsync(db);
         var service = new SurplusLinesSetupAdminService(db);
 
         var result = await service.CreateAsync(new UpsertSurplusLinesStateSetupRequest(
@@ -406,7 +409,7 @@ public class SurplusLinesSetupAdminServiceTests
             null,
             null,
             null,
-            null,
+            taxFee.Id,
             null,
             null,
             StatePayeeId: statePayee.Id,
@@ -424,6 +427,7 @@ public class SurplusLinesSetupAdminServiceTests
         // F15: direct filing no longer requires a state payee on the SL setup — the payable's
         // payee is resolved from the linked SL-tax fee.
         await using var db = CreateDb();
+        var taxFee = await AddTaxFeeAsync(db);
         var service = new SurplusLinesSetupAdminService(db);
 
         var result = await service.CreateAsync(new UpsertSurplusLinesStateSetupRequest(
@@ -449,7 +453,7 @@ public class SurplusLinesSetupAdminServiceTests
             null,
             null,
             null,
-            null,
+            taxFee.Id,
             null,
             null));
 
@@ -563,6 +567,81 @@ public class SurplusLinesSetupAdminServiceTests
             .Options;
 
         return new ApplicationDbContext(options);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsFilingSetupWithoutSlTaxFee()
+    {
+        await using var db = CreateDb();
+        var service = new SurplusLinesSetupAdminService(db);
+
+        var result = await service.CreateAsync(TxRequest(taxFeeId: null));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_TAX_REQUIRED", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsSlTaxLinkToANonTaxFee()
+    {
+        await using var db = CreateDb();
+        var policyFee = new FeeDefinition { Code = "POLICY_FEE", DisplayName = "Policy Fee", FeeCategory = "PolicyFee", LedgerAccountId = 1 };
+        db.Add(policyFee);
+        await db.SaveChangesAsync();
+        var service = new SurplusLinesSetupAdminService(db);
+
+        var result = await service.CreateAsync(TxRequest(taxFeeId: policyFee.Id));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_TAX_WRONG_CATEGORY", result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsStampingLinkToANonStampingFee()
+    {
+        await using var db = CreateDb();
+        var taxFee = await AddTaxFeeAsync(db);
+        var service = new SurplusLinesSetupAdminService(db);
+
+        var result = await service.CreateAsync(TxRequest(taxFeeId: taxFee.Id, stampingFeeId: taxFee.Id));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("SURPLUS_LINES_STAMPING_WRONG_CATEGORY", result.ErrorCode);
+    }
+
+    private static UpsertSurplusLinesStateSetupRequest TxRequest(long? taxFeeId, long? stampingFeeId = null) => new(
+        "TX",
+        null,
+        null,
+        null,
+        new DateOnly(2026, 1, 1),
+        null,
+        true,
+        true,
+        "SMM",
+        "Specialty Market Managers, LLC",
+        "TX-SL-1",
+        "TX",
+        "123 Main",
+        null,
+        "Dallas",
+        "TX",
+        "75201",
+        "USA",
+        null,
+        null,
+        null,
+        null,
+        taxFeeId,
+        stampingFeeId,
+        null);
+
+    private static async Task<FeeDefinition> AddTaxFeeAsync(ApplicationDbContext db)
+    {
+        var fee = new FeeDefinition { Code = "SL_TAX_" + Guid.NewGuid().ToString("N")[..6], DisplayName = "Surplus Lines Tax", FeeCategory = "Tax", LedgerAccountId = 1 };
+        db.Add(fee);
+        await db.SaveChangesAsync();
+        return fee;
     }
 
     private static async Task<Payee> AddStatePayeeAsync(ApplicationDbContext db, string stateCode)
