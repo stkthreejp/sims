@@ -1508,6 +1508,10 @@ public class PolicyLifecycleRegressionTests
         Assert.Equal(originalTotal, fixture.Policy.TotalPremium);
         var reinstatement = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Reinstatement);
         Assert.Equal("Reinstatement", reinstatement.PremiumCalculationMethod);
+        var cancellation = await db.Set<PolicyTransaction>().SingleAsync(t => t.TransactionType == TransactionType.Cancellation && t.PremiumChange < 0);
+        var creditApplication = Assert.Single(invoicing.CreditApplications);
+        Assert.Equal(cancellation.Id, creditApplication.CreditTransactionId);
+        Assert.Equal(2, creditApplication.InvoiceId);
     }
 
     [Fact]
@@ -4145,6 +4149,14 @@ public class PolicyLifecycleRegressionTests
 
         public Task<Result<InvoiceDetailDto>> GetInvoiceAsync(long id, CancellationToken ct = default)
             => Task.FromResult(Result<InvoiceDetailDto>.Failure("NOT_FOUND", "Invoice not found."));
+
+        public List<(Guid CreditTransactionId, long InvoiceId)> CreditApplications { get; } = [];
+
+        public Task<Result<decimal>> ApplyCreditNotesAsync(Guid creditTransactionId, long invoiceId, string reason, Guid userId, CancellationToken ct = default)
+        {
+            CreditApplications.Add((creditTransactionId, invoiceId));
+            return Task.FromResult(Result<decimal>.Success(0m));
+        }
     }
 
     private sealed class EmptyFeeCalculationService : IFeeCalculationService
