@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, RefreshCcw, Save, Search } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Lock, RefreshCcw, Save, Search, Send, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   createBordereauxPremiumRun,
@@ -12,7 +12,9 @@ import {
   getBordereauxRun,
   getBordereauxRuns,
   getLondonBordereauxDownloadUrl,
+  markBordereauxRunSubmitted,
   reconcileBordereauxRun,
+  undoBordereauxRunSubmission,
 } from '@/api/bordereaux.api'
 import type {
   BordereauxPremiumPreview,
@@ -178,6 +180,15 @@ function StatusPill({ status }: { status: string }) {
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 6, padding: '3px 7px', background: bg, color, fontSize: 11, fontWeight: 700 }}>
       {matched ? <CheckCircle2 size={12} /> : mismatch ? <AlertTriangle size={12} /> : null}
       {status}
+    </span>
+  )
+}
+
+function SubmittedPill() {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 6, padding: '3px 7px', background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: 11, fontWeight: 700 }}>
+      <Lock size={12} />
+      Submitted
     </span>
   )
 }
@@ -376,6 +387,55 @@ export function BordereauxWorkbenchPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not generate the export package')),
   })
 
+  const markSubmitted = useMutation({
+    mutationFn: ({ runId, reference }: { runId: string; reference: string | null }) =>
+      markBordereauxRunSubmitted(runId, reference),
+    onSuccess: (run) => {
+      toast.success(`Run ${run.runNumber} marked submitted. Its rows won't appear on any later run.`)
+      queryClient.setQueryData(['bordereaux', 'run', run.id], run)
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'runs', profileId] })
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'preview'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not mark this run submitted')),
+  })
+
+  const confirmMarkSubmitted = (run: BordereauxRun) => {
+    const reference = window.prompt(
+      `Mark run ${run.runNumber} (${formatDate(run.periodStart)} - ${formatDate(run.periodEnd)}) as sent to the carrier?\n\n`
+        + `This locks the run. Its ${run.bordereauxRowCount} row(s) will never appear on another bordereau.\n\n`
+        + 'Optional: note how or when it was sent.',
+      '',
+    )
+    if (reference === null) return
+    markSubmitted.mutate({ runId: run.id, reference: reference.trim() || null })
+  }
+
+  const undoSubmission = useMutation({
+    mutationFn: ({ runId, reason }: { runId: string; reason: string }) => undoBordereauxRunSubmission(runId, reason),
+    onSuccess: (run) => {
+      toast.success(`Run ${run.runNumber} is no longer marked submitted. Its rows will show as unreported again.`)
+      queryClient.setQueryData(['bordereaux', 'run', run.id], run)
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'runs', profileId] })
+      queryClient.invalidateQueries({ queryKey: ['bordereaux', 'preview'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not undo the submission')),
+  })
+
+  const confirmUndoSubmission = (run: BordereauxRun) => {
+    const reason = window.prompt(
+      `Undo the submission of run ${run.runNumber}?\n\n`
+        + 'Only do this if the run was not actually sent to the carrier. Its rows become unreported again and will go on the next run.\n\n'
+        + 'Reason (required):',
+      '',
+    )
+    if (reason === null) return
+    if (!reason.trim()) {
+      toast.error('A reason is required to undo a submission')
+      return
+    }
+    undoSubmission.mutate({ runId: run.id, reason: reason.trim() })
+  }
+
   const downloadFile = useMutation({
     mutationFn: async ({ run, kind }: { run: BordereauxRun; kind: 'london' | 'accountCurrent' }) => {
       const url = kind === 'london'
@@ -474,7 +534,10 @@ export function BordereauxWorkbenchPage() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <strong style={{ fontSize: 13 }}>Run {run.runNumber}</strong>
-                  <StatusPill status={run.reconciliationStatus} />
+                  <span style={{ display: 'inline-flex', gap: 5 }}>
+                    {run.status === 'Submitted' && <SubmittedPill />}
+                    <StatusPill status={run.reconciliationStatus} />
+                  </span>
                 </div>
                 <div style={{ marginTop: 5, color: 'var(--ink-3)', fontSize: 12 }}>
                   {formatDate(run.periodStart)} - {formatDate(run.periodEnd)}
@@ -496,17 +559,50 @@ export function BordereauxWorkbenchPage() {
                 {(() => {
                   const s = parseValidationSummary(selectedRun)
                   const hasErrors = (s?.errors ?? 0) > 0
+                  const isSubmitted = selectedRun.status === 'Submitted'
+                  const canSubmit = selectedRun.status === 'Generated' && !hasErrors
                   return (
                     <>
-                      <button
-                        className="sd-btn outline"
-                        disabled={generatePackage.isPending || hasErrors}
-                        title={hasErrors ? 'Resolve blocking validation errors before generating files' : undefined}
-                        onClick={() => generatePackage.mutate(selectedRun.id)}
-                      >
-                        <FileSpreadsheet size={14} />
-                        Generate Files
-                      </button>
+                      {isSubmitted && <SubmittedPill />}
+                      {isSubmitted && (
+                        <button
+                          className="sd-btn outline"
+                          disabled={undoSubmission.isPending}
+                          title="Use only if this run was not actually sent to the carrier"
+                          onClick={() => confirmUndoSubmission(selectedRun)}
+                        >
+                          <Undo2 size={14} />
+                          Undo Submission
+                        </button>
+                      )}
+                      {!isSubmitted && (
+                        <button
+                          className="sd-btn outline"
+                          disabled={generatePackage.isPending || hasErrors}
+                          title={hasErrors ? 'Resolve blocking validation errors before generating files' : undefined}
+                          onClick={() => generatePackage.mutate(selectedRun.id)}
+                        >
+                          <FileSpreadsheet size={14} />
+                          Generate Files
+                        </button>
+                      )}
+                      {!isSubmitted && (
+                        <button
+                          className="sd-btn primary"
+                          disabled={!canSubmit || markSubmitted.isPending}
+                          title={
+                            hasErrors
+                              ? 'Resolve blocking validation errors first'
+                              : selectedRun.status !== 'Generated'
+                                ? 'Generate the files first'
+                                : 'Record that this run was sent to the carrier'
+                          }
+                          onClick={() => confirmMarkSubmitted(selectedRun)}
+                        >
+                          <Send size={14} />
+                          Mark Submitted
+                        </button>
+                      )}
                       <button
                         className="sd-btn outline"
                         onClick={() =>
@@ -536,6 +632,18 @@ export function BordereauxWorkbenchPage() {
                 <Metric label="AC Rows" value={String(selectedRun.accountCurrentRowCount)} />
                 <Metric label="Status" value={selectedRun.status} />
               </div>
+              {selectedRun.status !== 'Submitted' && selectedRun.unsubmittedAt && (
+                <div style={{ marginBottom: 12, color: 'var(--ink-3)', fontSize: 12 }}>
+                  Submission undone on {new Date(selectedRun.unsubmittedAt).toLocaleString('en-US')}
+                  {selectedRun.unsubmitReason ? `: ${selectedRun.unsubmitReason}` : ''}.
+                </div>
+              )}
+              {selectedRun.status === 'Submitted' && (
+                <div style={{ marginBottom: 12, color: 'var(--ink-3)', fontSize: 12 }}>
+                  Sent to carrier{selectedRun.submittedAt ? ` on ${new Date(selectedRun.submittedAt).toLocaleString('en-US')}` : ''}
+                  {selectedRun.submissionReference ? ` (${selectedRun.submissionReference})` : ''}. Files are locked; create a new run for corrections.
+                </div>
+              )}
               {(selectedRun.londonBordereauxFileName || selectedRun.accountCurrentFileName) && (
                 <div style={{ display: 'grid', gap: 7, marginBottom: 12, color: 'var(--ink-3)', fontSize: 12 }}>
                   {selectedRun.londonBordereauxFileName && (

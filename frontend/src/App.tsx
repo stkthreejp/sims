@@ -85,6 +85,7 @@ const AiSettingsAdminPage = lazy(() => import('@/pages/admin/AiSettingsAdminPage
 const ProgramConfigurationAdminPage = lazy(() => import('@/pages/admin/ProgramConfigurationAdminPage').then((m) => ({ default: m.ProgramConfigurationAdminPage })))
 const IntermediariesAdminPage = lazy(() => import('@/pages/admin/IntermediariesAdminPage').then((m) => ({ default: m.IntermediariesAdminPage })))
 const UnderwritingControlsAdminPage = lazy(() => import('@/pages/admin/UnderwritingControlsAdminPage').then((m) => ({ default: m.UnderwritingControlsAdminPage })))
+const BinderCapacityAdminPage = lazy(() => import('@/pages/admin/BinderCapacityAdminPage').then((m) => ({ default: m.BinderCapacityAdminPage })))
 const SurplusLinesAdminPage = lazy(() => import('@/pages/admin/SurplusLinesAdminPage').then((m) => ({ default: m.SurplusLinesAdminPage })))
 const NoticeRulesAdminPage = lazy(() => import('@/pages/admin/NoticeRulesAdminPage').then((m) => ({ default: m.NoticeRulesAdminPage })))
 const CompanyLicensesAdminPage = lazy(() => import('@/pages/admin/CompanyLicensesAdminPage').then((m) => ({ default: m.CompanyLicensesAdminPage })))
@@ -303,6 +304,7 @@ export default function App() {
               <Route path="/admin/programs" element={withPermission(Permissions.AdminUnderwritingControlsManage, <ProgramConfigurationAdminPage />)} />
               <Route path="/admin/intermediaries" element={withPermission(Permissions.AdminSystemManage, <IntermediariesAdminPage />)} />
               <Route path="/admin/underwriting-controls" element={withPermission(Permissions.AdminUnderwritingControlsManage, <UnderwritingControlsAdminPage />)} />
+              <Route path="/admin/binder-capacity" element={withPermission(Permissions.AdminSystemManage, <BinderCapacityAdminPage />)} />
               <Route path="/admin/surplus-lines" element={withPermission(Permissions.AdminSystemManage, <SurplusLinesAdminPage />)} />
               <Route path="/admin/company-licenses" element={withPermission(Permissions.AdminSystemManage, <CompanyLicensesAdminPage />)} />
               <Route path="/admin/notice-rules" element={withPermission(Permissions.AdminSystemManage, <NoticeRulesAdminPage />)} />

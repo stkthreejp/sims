@@ -61,7 +61,11 @@ public class PolicyService : IPolicyService
             var s = query.Search.ToLower();
             q = q.Where(p =>
                 p.PolicyNumber.ToLower().Contains(s) ||
-                p.Submission.Insured.DisplayName.ToLower().Contains(s) ||
+                // Insured.DisplayName is computed (not mapped), so EF can't translate it: search
+                // the columns it is built from. Searching the list used to 500.
+                (p.Submission.Insured.CompanyName != null && p.Submission.Insured.CompanyName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.FirstName != null && p.Submission.Insured.FirstName.ToLower().Contains(s)) ||
+                (p.Submission.Insured.LastName != null && p.Submission.Insured.LastName.ToLower().Contains(s)) ||
                 p.Carrier.Name.ToLower().Contains(s));
         }
 
@@ -1533,9 +1537,13 @@ public class PolicyService : IPolicyService
         if (policy.CancelledDate.HasValue && dto.ReinstatedDate != policy.CancelledDate.Value)
             return Result<PolicyDto>.Failure("REINSTATEMENT_DATE_MUST_MATCH_CANCELLATION",
                 $"A reinstatement must be effective on the cancellation date ({policy.CancelledDate.Value:MM/dd/yyyy}). To restart cover later, use Rewrite for a new term.");
+        // Only a reinstatement made after the latest cancellation blocks this one: a policy that was
+        // cancelled, reinstated and cancelled again can be reinstated again.
+        var latestCancellation = FindBookedCancellation(policy);
         if (policy.Transactions.Any(t => t.TransactionType == TransactionType.Reinstatement
             && t.Status is not (PolicyTransactionStatus.Declined or PolicyTransactionStatus.Withdrawn or PolicyTransactionStatus.Voided)
-            && !t.IsDeleted))
+            && !t.IsDeleted
+            && (latestCancellation == null || t.ProcessedAt > latestCancellation.ProcessedAt)))
             return Result<PolicyDto>.Failure("REINSTATEMENT_ALREADY_EXISTS", "This policy already has an active reinstatement transaction.");
         var authorityGate = await EnsureReinstatementAuthorityAsync(policy, dto, access.UserId, currentUserPermissions ?? Array.Empty<string>());
         if (!authorityGate.IsSuccess)
@@ -1546,7 +1554,7 @@ public class PolicyService : IPolicyService
         var priorVersion = await _policyVersions.EnsureCurrentVersionAsync(policy, access.UserId);
         var premiumBefore = policy.TotalPremium;
         // Accounting mirror of the cancellation's return premium (WS11).
-        var bookedCancellation = FindBookedCancellation(policy);
+        var bookedCancellation = latestCancellation;
         var reinstatementCharge = ReturnPremiumCalculator.CalculateReinstatement(
             policy.CancelledDate ?? dto.ReinstatedDate,
             dto.ReinstatedDate,

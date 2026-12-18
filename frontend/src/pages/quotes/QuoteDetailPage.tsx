@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { quotesApi } from '@/api/quotes.api'
+import { binderCapacityApi } from '@/api/binderCapacity.api'
 import { submissionsApi } from '@/api/submissions.api'
 import { policyFormsApi } from '@/api/policyForms.api'
 import { underwritingGuidelinesApi } from '@/api/underwritingGuidelines.api'
@@ -645,6 +646,14 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
     return null
   })()
 
+  // Binding-authority capacity (WS15): show what this bind does to the binder before confirming.
+  const { data: capacity } = useQuery({
+    queryKey: ['quotes', quoteId, 'binder-capacity', form.effectiveDate],
+    queryFn: () => binderCapacityApi.checkQuote(quoteId, form.effectiveDate),
+    enabled: !!form.effectiveDate,
+    retry: false,
+  })
+
   const bindMutation = useMutation({
     mutationFn: () => quotesApi.bind(quoteId, { ...form, bindSubjectToOpenRequirements: subjectTo && softIssues.length > 0 }),
     onSuccess: (bound) => {
@@ -680,6 +689,10 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
       }
       if (data?.errorCode === 'BIND_REQUIREMENTS_INCOMPLETE' || data?.errorCode?.startsWith('AGENT_LICENSE') || data?.errorCode === 'SL_BROKER_LICENSE_EXPIRED') {
         qc.invalidateQueries({ queryKey: ['quotes', quoteId, 'bind-requirements'] })
+      }
+      if (data?.errorCode === 'BINDER_CAPACITY_EXCEEDED') {
+        toast.error(data?.errorMessage ?? 'This bind would exceed binder capacity and needs authority approval.')
+        return
       }
       if (data?.errorCode === 'UNDERWRITING_CONTROL_BLOCKED') {
         qc.invalidateQueries({ queryKey: ['underwriting-control-enforcement', 'Quote', quoteId] })
@@ -736,6 +749,17 @@ function BindModal({ quoteId, effectiveDate, expirationDate, onClose }: {
                   <span>Bind subject to these open items. Needs underwriting authority; they stay open on the policy until cleared.</span>
                 </label>
               )}
+            </div>
+          )}
+          {capacity && capacity.overallStatus !== 'Ok' && capacity.message && (
+            <div
+              className="rounded-lg border px-3 py-2 text-xs font-medium"
+              style={capacity.overallStatus === 'OverLimit'
+                ? { borderColor: 'var(--bad-fg)', background: 'var(--bad-bg)', color: 'var(--bad-fg)' }
+                : { borderColor: 'var(--warn-fg)', background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}
+            >
+              {capacity.message}
+              {capacity.requiresAuthorityApproval && ' Binding needs authority approval; without it the bind goes to the approval queue.'}
             </div>
           )}
         </div>

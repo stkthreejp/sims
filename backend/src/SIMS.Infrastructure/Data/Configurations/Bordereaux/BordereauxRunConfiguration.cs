@@ -38,5 +38,13 @@ public class BordereauxRunConfiguration : IEntityTypeConfiguration<BordereauxRun
             .WithMany()
             .HasForeignKey(x => x.GeneratedById)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property(x => x.SubmissionReference).HasMaxLength(500);
+        builder.Property(x => x.UnsubmitReason).HasMaxLength(500);
+
+        builder.HasOne(x => x.SubmittedBy)
+            .WithMany()
+            .HasForeignKey(x => x.SubmittedById)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -10,7 +10,17 @@ namespace SIMS.API.Controllers.Reports;
 public class ReportsController : ControllerBase
 {
     private readonly IReportService _svc;
-    public ReportsController(IReportService svc) => _svc = svc;
+    private readonly IBinderCapacityService _binderCapacity;
+    public ReportsController(IReportService svc, IBinderCapacityService binderCapacity)
+    {
+        _svc = svc;
+        _binderCapacity = binderCapacity;
+    }
+
+    /// <summary>Written premium against each binder capacity limit (WS15).</summary>
+    [HttpGet("operations/binder-capacity")]
+    public async Task<IActionResult> GetBinderCapacity([FromQuery] bool includeInactive = false, CancellationToken ct = default)
+        => Ok(await _binderCapacity.GetUtilizationAsync(includeInactive, ct));
 
     [HttpGet("accounting/trust-reconciliation")]
     public async Task<IActionResult> GetTrustReconciliation(

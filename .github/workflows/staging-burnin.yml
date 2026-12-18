@@ -24,7 +24,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      HOURS: ${{ inputs.hours || '1' }}
+      # GitHub runs hourly crons only every few hours under load (2 runs overnight on
+      # 2026-12-16), so scheduled runs look back 6h and the windows overlap.
+      HOURS: ${{ inputs.hours || '6' }}
       AI_APP: sims-api-test-ai
       # Triaged, non-blocking exceptions (problemId substrings, '|'-separated). They are
       # still listed, but don't fail the run. Keep each with a reason:
@@ -66,12 +68,12 @@ jobs:
           set -euo pipefail
           az config set extension.use_dynamic_install=yes_without_prompt -o none
           Q="requests | where timestamp > ago(${HOURS}h) | summarize total=count(), failed5xx=countif(toint(resultCode) >= 500), p95ms=round(percentile(duration,95),0)"
-          R=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --analytics-query "$Q" -o json)
+          R=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" --analytics-query "$Q" -o json)
           TOTAL=$(echo "$R" | jq -r '.tables[0].rows[0][0]')
           F5=$(echo "$R" | jq -r '.tables[0].rows[0][1]')
           P95=$(echo "$R" | jq -r '.tables[0].rows[0][2]')
-          EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
-            "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count() by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name)")
+          EXC=$(az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" -o json --analytics-query \
+            "exceptions | where timestamp > ago(${HOURS}h) | summarize n=count(), lastSeen=max(timestamp), innerType=take_any(innermostType), msg=take_any(replace_regex(replace_regex(replace_regex(replace_regex(substring(outerMessage, 0, 140), @'[^ ]+@[^ ]+', '<email>'), @\"'[^']*'\", \"'..'\"), @'\"[^\"]*\"', \"'..'\"), @'[0-9]{3,}', '#')) by problemId, op=iff(isempty(operation_Name), 'background/startup', operation_Name) | project problemId, op, n, lastSeen=format_datetime(lastSeen, 'yyyy-MM-dd HH:mm'), innerType, msg")
           E=$(echo "$EXC" | jq '[.tables[0].rows[][2]] | add // 0')
           NEW=$(echo "$EXC" | jq --arg k "$KNOWN_PROBLEMS" '[.tables[0].rows[] | . as $r | select(([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) | not) | $r[2]] | add // 0')
           {
@@ -80,11 +82,11 @@ jobs:
           } | tee -a $GITHUB_STEP_SUMMARY
           if [ "$E" != "0" ]; then
             echo "### Exceptions" | tee -a $GITHUB_STEP_SUMMARY
-            echo "$EXC" | jq -r --arg k "$KNOWN_PROBLEMS" '.tables[0].rows[] | . as $r | ([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) as $known | "- \($r[0]) during \($r[1]): \($r[2])\(if $known then " (known)" else "" end)"' | tee -a $GITHUB_STEP_SUMMARY
+            echo "$EXC" | jq -r --arg k "$KNOWN_PROBLEMS" '.tables[0].rows[] | . as $r | ([$k | split("|")[] | select(length>0)] | any(. as $s | ($r[0] // "") | contains($s))) as $known | "- \($r[0]) during \($r[1]): \($r[2]), last \($r[3]) UTC, inner \($r[4])\(if $known then " (known)" else ", message (quotes and numbers masked): \($r[5])" end)"' | tee -a $GITHUB_STEP_SUMMARY
           fi
           if [ "$F5" != "0" ]; then
             echo "### 5xx routes" | tee -a $GITHUB_STEP_SUMMARY
-            az monitor app-insights query --app "$AI_APP" -g "$RG" -o json --analytics-query \
+            az monitor app-insights query --app "$AI_APP" -g "$RG" --offset "${HOURS}h" -o json --analytics-query \
               "requests | where timestamp > ago(${HOURS}h) and toint(resultCode) >= 500 | summarize n=count() by name | top 10 by n" \
               | jq -r '.tables[0].rows[] | "- \(.[0]): \(.[1])"' | tee -a $GITHUB_STEP_SUMMARY
           fi
