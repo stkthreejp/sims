@@ -5,8 +5,8 @@ The active coordination doc is **`docs/GO-LIVE-UNIFIED-PLAN.md`** — it reconci
 
 ## Stack
 - **Backend:** ASP.NET Core 8, Entity Framework Core, PostgreSQL, Azure Blob Storage
-- **Frontend:** React + TypeScript + Vite, running on port 5173
-- **API:** runs on port 5000
+- **Frontend:** React + TypeScript + Vite, deployed to Azure from Git (local dev server on port 5173, for explicit local debugging only)
+- **API:** Azure App Service for normal testing; local port 5000 only for explicit local debugging
 - **Auth:** Microsoft/Azure AD (MSAL)
 - **Docs editor:** TipTap + Mammoth
 
@@ -15,7 +15,7 @@ The active coordination doc is **`docs/GO-LIVE-UNIFIED-PLAN.md`** — it reconci
 SIMS/
 ├── backend/src/
 │   ├── SIMS.API/          # ASP.NET Web API entry point
-│   ├── SIMS.Application/  # Business logic / CQRS
+│   ├── SIMS.Application/  # Business logic: application services, DTOs
 │   ├── SIMS.Infrastructure/ # EF Core, migrations, blob storage
 │   └── SIMS.Domain/       # Entities, value objects
 ├── frontend/src/
@@ -30,12 +30,14 @@ SIMS/
 # Backend
 cd backend && dotnet build
 cd backend && dotnet test            # service-layer tests (CI gate per go-live plan WS8)
-~/.dotnet/tools/dotnet-ef migrations add <Name> --project src/SIMS.Infrastructure --startup-project src/SIMS.API
-~/.dotnet/tools/dotnet-ef database update --project src/SIMS.Infrastructure --startup-project src/SIMS.API
+cd backend && ~/.dotnet/tools/dotnet-ef migrations add <Name> --project src/SIMS.Infrastructure --startup-project src/SIMS.API
+cd backend && ~/.dotnet/tools/dotnet-ef database update --project src/SIMS.Infrastructure --startup-project src/SIMS.API
 
 # Frontend
+cd frontend && npx tsc --noEmit   # type check
+
+# Local-only debugging, when explicitly requested
 cd frontend && npm run dev
-npx tsc --noEmit   # type check
 ```
 
 ## Git workflow
