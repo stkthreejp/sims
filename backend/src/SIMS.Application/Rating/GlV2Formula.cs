@@ -22,7 +22,7 @@ namespace SIMS.Application.Rating;
 /// Account level:
 ///   Subtotal        = Σ LineTotals                       (unrounded)
 ///   ModifiedPremium = ROUND(Subtotal × scheduleMod, 0)   (whole dollar)
-///   Endorsements    = Logging &amp; Lumbering only (AI/WOS/PNC are priced by the
+///   Endorsements    = Logging &amp; Lumbering only, rounded to the cent (AI/WOS/PNC are priced by the
 ///                     global additional-interest engine, not here)
 ///   TRIA            = IncludeTria ? ROUND(ModifiedPremium × TriaRate, 0) : 0
 ///   GrandTotal      = ModifiedPremium + Endorsements + TRIA
@@ -149,7 +149,7 @@ public static class GlV2Formula
                 throw new InvalidOperationException(
                     $"Unsupported Logging & Lumbering endorsement limit: {llLimit:N0}.");
             decimal logging97111 = lines.Where(l => l.ClassCode == "97111").Sum(l => l.LineTotal);
-            decimal llCharge = Math.Max(ll.Min, logging97111 * ll.Pct);
+            decimal llCharge = Math.Round(Math.Max(ll.Min, logging97111 * ll.Pct), 2, MidpointRounding.AwayFromZero);
             if (llCharge != 0m)
                 endLines.Add(new EndorsementLine("LL", "Logging & Lumbering Endorsement", llCharge));
         }

@@ -107,6 +107,11 @@ public class RatingEngineService : IRatingEngineService
             output = output with { GrandTotal = output.GrandTotal + additionalInterestLines.Sum(l => l.LinePremium) };
         }
 
+        // Premium is money: store every rated amount in whole cents (formulas may carry more precision).
+        foreach (var line in output.Lines)
+            line.LinePremium = RoundCents(line.LinePremium);
+        output = output with { ManualPremium = RoundCents(output.ManualPremium), GrandTotal = RoundCents(output.GrandTotal) };
+
         var endorsementPremium = inlandMarineEndorsementLines.Sum(l => l.LinePremium);
         var isInlandMarine = quote.LineOfBusiness == PolicyLineOfBusiness.InlandMarine;
 
@@ -810,6 +815,8 @@ public class RatingEngineService : IRatingEngineService
         };
 
     private record struct FormulaOutput(decimal ManualPremium, decimal GrandTotal, List<QuoteRatingLine> Lines);
+
+    private static decimal RoundCents(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
     private static List<QuoteRatingLine> BuildInlandMarineEndorsementLines(RateQuoteRequest request)
     {

@@ -86,6 +86,20 @@ public class GlV2FixtureTests
         Assert.Contains("refer to company", ex.Message);
     }
 
+    [Fact]
+    public void GL_v2_logging_lumbering_charge_is_whole_cents()
+    {
+        // GA 97111 $500k payroll, $1M L&L: 10% of 7,806.315 must store as 780.63, not 780.6315.
+        var result = GlV2Formula.Rate(
+            Rates.Value, "GA",
+            [new GlV2Formula.ClassInput("97111", 500_000)],
+            1_000_000, 2_000_000, 1.0m,
+            includeTria: false, loggingLumberingLimit: 1_000_000);
+
+        Assert.Equal(780.63m, result.EndorsementTotal);
+        Assert.Equal(8586.63m, result.GrandTotal);
+    }
+
     private static GlV2Formula.RateData LoadRateData()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "GL_v2", "rate_data.json");
