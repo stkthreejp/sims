@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using SIMS.Application.Interfaces.Services;
 using Syncfusion.HtmlConverter;
 using Syncfusion.Drawing;
@@ -16,11 +19,33 @@ public class SyncfusionHtmlToPdfService : IHtmlToPdfService, IDisposable
     private readonly object _gate = new();
     private HtmlToPdfConverter? _converter;
 
+    // Identical merged HTML renders to an identical PDF. Most packet forms are fixed wording, so after
+    // the first packet they come from this process-wide cache without touching the browser at all.
+    private const int MaxCachedDocuments = 300;
+    private static readonly ConcurrentDictionary<string, byte[]> Cache = new();
+
     public Task<byte[]> ConvertAsync(string html, CancellationToken cancellationToken = default)
-        => Task.FromResult(Convert(html, landscape: false));
+        => Task.FromResult(ConvertCached(html, landscape: false));
 
     public Task<byte[]> ConvertLandscapeAsync(string html, CancellationToken cancellationToken = default)
-        => Task.FromResult(Convert(html, landscape: true));
+        => Task.FromResult(ConvertCached(html, landscape: true));
+
+    private byte[] ConvertCached(string html, bool landscape)
+    {
+        var key = CacheKey(html, landscape);
+        if (Cache.TryGetValue(key, out var cached))
+            return cached;
+
+        var pdf = Convert(html, landscape);
+        // Simple bound: the cache only holds rendered output, so dropping it all is safe.
+        if (Cache.Count >= MaxCachedDocuments)
+            Cache.Clear();
+        Cache[key] = pdf;
+        return pdf;
+    }
+
+    internal static string CacheKey(string html, bool landscape)
+        => (landscape ? "L:" : "P:") + System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)));
 
     private byte[] Convert(string html, bool landscape)
     {
