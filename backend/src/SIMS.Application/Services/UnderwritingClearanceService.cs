@@ -71,15 +71,8 @@ public class UnderwritingClearanceService : IUnderwritingClearanceService
         var lobs = ParseLinesOfBusiness(submission.LinesOfBusiness);
         var results = new List<UnderwritingClearanceResultDto>();
 
-        if (lobs.Contains(PolicyLineOfBusiness.AutoLiability))
-        {
-            results.Add(new UnderwritingClearanceResultDto
-            {
-                CheckType = UnderwritingClearanceCheckType.AutoLiabilityNonBindable,
-                Status = UnderwritingClearanceStatus.Blocked,
-                Explanation = "Auto Liability is not currently available for binding. This line of business requires manual underwriter review before it can proceed.",
-            });
-        }
+        // Auto Liability is bindable from 1/1/2027 (MGT surplus lines paper), so it is no longer
+        // blocked at clearance. AutoLiabilityNonBindable stays in the enum for historical results.
 
         var duplicate = await FindDuplicateSubmissionAsync(submission, lobs, ct);
         if (duplicate != null)

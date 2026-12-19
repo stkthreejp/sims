@@ -1310,11 +1310,6 @@ export function SubmissionDetailPage() {
               Filing state is set from the state's surplus lines setup.
             </div>
           </div>
-          {quoteForm.lineOfBusiness === 'AutoLiability' && (
-            <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 6, fontSize: 12.5, background: 'var(--warn-bg)', color: 'var(--warn-fg)' }}>
-              Auto Liability is not currently bindable — you can quote it for record-keeping, but it cannot be bound.
-            </div>
-          )}
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button onClick={handleCreateQuote} disabled={createQuoteMutation.isPending} className="sd-btn primary sm"><Check size={13} /> Save Quote</button>
             <button onClick={() => setShowQuoteForm(false)} className="sd-btn outline sm"><X size={13} /> Cancel</button>
