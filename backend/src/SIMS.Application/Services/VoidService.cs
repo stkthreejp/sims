@@ -117,9 +117,9 @@ public class VoidService : IVoidService
         if (invoice.Status == "Voided")
             return Fail("ALREADY_VOIDED", "Invoice is already voided");
 
-        if (invoice.ClearedAmount > 0)
+        if (invoice.ClearedAmount != 0)
             return Fail("HAS_PAYMENTS",
-                "Invoice has cash applications. Void the cash applications first.");
+                "Invoice has cash or credit note applications. Void the applications first.");
 
         var priorDay = CheckPriorDay(invoice.EffectiveDate, isAdmin);
         if (priorDay != null) return priorDay;

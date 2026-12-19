@@ -153,6 +153,58 @@ public class InvoicingProgramScopeTests
     }
 
     [Fact]
+    public async Task ApplyCreditNotes_OffsetsCancellationCreditAgainstReinstatementInvoiceAndPayables()
+    {
+        await using var connection = await OpenSqliteAsync();
+        await using var db = await CreateSqliteDbAsync(connection);
+        SeedLedgerAccounts(db);
+        await SeedReturnFeesAsync(db);
+        var service = new InvoicingService(
+            new TestServiceProvider(db),
+            new FeeCalculationService(new TestServiceProvider(db)),
+            new LedgerService(new TestServiceProvider(db)));
+        var cancellationTxnId = Guid.NewGuid();
+
+        var credit = await service.BindAsync(BuildInvoiceRequest(null) with
+        {
+            GrossPremium = -500m,
+            TransactionType = "Cancellation",
+            PolicyTransactionId = cancellationTxnId,
+        }, Guid.NewGuid());
+        var reinstatement = await service.BindAsync(BuildInvoiceRequest(null) with
+        {
+            GrossPremium = 500m,
+            TransactionType = "Reinstatement",
+            PolicyTransactionId = Guid.NewGuid(),
+        }, Guid.NewGuid());
+        Assert.True(credit.IsSuccess, credit.ErrorMessage);
+        Assert.True(reinstatement.IsSuccess, reinstatement.ErrorMessage);
+        var ledgerRowsBefore = await db.Set<LedgerTransaction>().CountAsync();
+
+        var applied = await service.ApplyCreditNotesAsync(cancellationTxnId, reinstatement.Value!.Id, "Reinstatement TXN-1", Guid.NewGuid());
+
+        Assert.True(applied.IsSuccess, applied.ErrorMessage);
+        Assert.Equal(520.75m, applied.Value);
+        var creditInvoice = await db.Set<Invoice>().SingleAsync(i => i.Id == credit.Value!.Id);
+        var newInvoice = await db.Set<Invoice>().SingleAsync(i => i.Id == reinstatement.Value.Id);
+        Assert.Equal("Paid", creditInvoice.Status);
+        Assert.Equal("Paid", newInvoice.Status);
+        Assert.Equal(0m, creditInvoice.TotalAmount - creditInvoice.ClearedAmount);
+        Assert.Equal(0m, newInvoice.TotalAmount - newInvoice.ClearedAmount);
+        Assert.All(await db.Set<Payable>().ToListAsync(), p =>
+        {
+            Assert.Equal("Paid", p.Status);
+            Assert.Equal(p.Amount, p.PaidAmount);
+        });
+        var application = await db.Set<CreditNoteApplication>().SingleAsync();
+        Assert.Equal(520.75m, application.Amount);
+        Assert.Equal(ledgerRowsBefore, await db.Set<LedgerTransaction>().CountAsync());
+
+        var again = await service.ApplyCreditNotesAsync(cancellationTxnId, reinstatement.Value.Id, "again", Guid.NewGuid());
+        Assert.Equal(0m, again.Value);
+    }
+
+    [Fact]
     public async Task FeeCalculation_ReturnSkipsMinimumsAndMirrorsCaps()
     {
         await using var connection = await OpenSqliteAsync();

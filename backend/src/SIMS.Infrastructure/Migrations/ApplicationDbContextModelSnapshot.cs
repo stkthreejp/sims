@@ -343,6 +343,45 @@ namespace SIMS.Infrastructure.Migrations
                     b.ToTable("cash_movement_instructions", (string)null);
                 });
 
+            modelBuilder.Entity("SIMS.Domain.Entities.Accounting.CreditNoteApplication", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(19,4)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("CreditInvoiceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("InvoiceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreditInvoiceId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.ToTable("credit_note_applications", (string)null);
+                });
+
             modelBuilder.Entity("SIMS.Domain.Entities.Accounting.Disbursement", b =>
                 {
                     b.Property<long>("Id")
@@ -11639,6 +11678,25 @@ namespace SIMS.Infrastructure.Migrations
                     b.Navigation("Payee");
 
                     b.Navigation("Receipt");
+                });
+
+            modelBuilder.Entity("SIMS.Domain.Entities.Accounting.CreditNoteApplication", b =>
+                {
+                    b.HasOne("SIMS.Domain.Entities.Accounting.Invoice", "CreditInvoice")
+                        .WithMany()
+                        .HasForeignKey("CreditInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SIMS.Domain.Entities.Accounting.Invoice", "Invoice")
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreditInvoice");
+
+                    b.Navigation("Invoice");
                 });
 
             modelBuilder.Entity("SIMS.Domain.Entities.Accounting.DisbursementLine", b =>

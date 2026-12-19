@@ -1649,6 +1649,15 @@ public class PolicyService : IPolicyService
         var booking = await BookPremiumChangeInvoiceAsync(policy, transaction, reinstatementVersion.Id, "Reinstatement", false, access.UserId);
         if (!booking.IsSuccess)
             return Result<PolicyDto>.Failure(booking.ErrorCode!, booking.ErrorMessage!);
+        // The reinstatement re-charge mirrors the cancellation's return, so its credit note is
+        // applied to the new invoice straight away (no cash moves either way).
+        if (booking.Value is long reinstatementInvoiceId && bookedCancellation != null)
+        {
+            var offset = await _invoicing.ApplyCreditNotesAsync(bookedCancellation.Id, reinstatementInvoiceId,
+                $"Reinstatement {transaction.TransactionNumber}", access.UserId);
+            if (!offset.IsSuccess)
+                return Result<PolicyDto>.Failure(offset.ErrorCode!, offset.ErrorMessage!);
+        }
         await dbTransaction.CommitAsync();
 
         return Result<PolicyDto>.Success(MapToDto(policy));
@@ -2221,11 +2230,11 @@ public class PolicyService : IPolicyService
     /// Posts the invoice (or credit note, when negative) for a cancellation or reinstatement so
     /// the ledger, payables and the bordereaux all carry the premium change (WS11).
     /// </summary>
-    private async Task<Result> BookPremiumChangeInvoiceAsync(
+    private async Task<Result<long?>> BookPremiumChangeInvoiceAsync(
         Policy policy, PolicyTransaction transaction, Guid policyVersionId, string transactionType, bool isFlatCancellation, Guid userId)
     {
         if (transaction.PremiumChange == 0m)
-            return Result.Success();
+            return Result<long?>.Success(null);
 
         var quote = policy.BoundQuote ?? await Db.Set<Quote>().FirstOrDefaultAsync(q => q.Id == policy.BoundQuoteId);
         var counts = await Db.Set<Submission>()
@@ -2238,7 +2247,7 @@ public class PolicyService : IPolicyService
             })
             .FirstOrDefaultAsync();
         if (quote == null || counts == null)
-            return Result.Failure("INVOICE_CONTEXT_MISSING", $"{transactionType} invoice context is missing.");
+            return Result<long?>.Failure("INVOICE_CONTEXT_MISSING", $"{transactionType} invoice context is missing.");
 
         var request = new CreateInvoiceRequest(
             EffectiveDate: transaction.EffectiveDate,
@@ -2261,8 +2270,8 @@ public class PolicyService : IPolicyService
             IsFlatCancellation: isFlatCancellation);
         var invoice = await _invoicing.BindAsync(request, userId);
         return invoice.IsSuccess
-            ? Result.Success()
-            : Result.Failure(invoice.ErrorCode ?? "INVOICE_FAILED", invoice.ErrorMessage ?? $"{transactionType} invoice could not be created.");
+            ? Result<long?>.Success(invoice.Value!.Id)
+            : Result<long?>.Failure(invoice.ErrorCode ?? "INVOICE_FAILED", invoice.ErrorMessage ?? $"{transactionType} invoice could not be created.");
     }
 
     private async Task<string> GenerateTransactionNumberAsync()

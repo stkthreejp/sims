@@ -238,6 +238,85 @@ public class InvoicingService : IInvoicingService
         return Result<InvoiceDetailDto>.Success(await LoadDetailAsync(invoice.Id, ct));
     }
 
+    public async Task<Result<decimal>> ApplyCreditNotesAsync(
+        Guid creditTransactionId, long invoiceId, string reason, Guid userId, CancellationToken ct = default)
+    {
+        var db = Db;
+        var invoice = await db.Set<Invoice>().FirstOrDefaultAsync(i => i.Id == invoiceId && i.TenantId == 1, ct);
+        if (invoice == null)
+            return Result<decimal>.Failure("INVOICE_NOT_FOUND", $"Invoice {invoiceId} not found");
+        if (invoice.Status is not ("Posted" or "PartiallyPaid") || invoice.TotalAmount <= 0)
+            return Result<decimal>.Success(0m);
+
+        var credits = await db.Set<Invoice>()
+            .Where(i => i.TenantId == 1
+                && i.PolicyTransactionId == creditTransactionId
+                && i.TotalAmount < 0
+                && (i.Status == "Posted" || i.Status == "PartiallyPaid"))
+            .OrderBy(i => i.Id)
+            .ToListAsync(ct);
+        if (credits.Count == 0)
+            return Result<decimal>.Success(0m);
+
+        var invoicePayables = await db.Set<Payable>()
+            .Where(p => p.InvoiceId == invoice.Id && (p.Status == "Open" || p.Status == "PartiallyPaid"))
+            .ToListAsync(ct);
+
+        var totalApplied = 0m;
+        foreach (var credit in credits)
+        {
+            var invoiceOpen = invoice.TotalAmount - invoice.ClearedAmount;
+            var creditOpen = -(credit.TotalAmount - credit.ClearedAmount);
+            var amount = Math.Min(invoiceOpen, creditOpen);
+            if (amount <= 0.005m) continue;
+
+            invoice.ClearedAmount += amount;
+            invoice.Status = invoice.ClearedAmount >= invoice.TotalAmount - 0.005m ? "Paid" : "PartiallyPaid";
+            credit.ClearedAmount -= amount;
+            credit.Status = credit.ClearedAmount <= credit.TotalAmount + 0.005m ? "Paid" : "PartiallyPaid";
+
+            // The payables mirror each other too (carrier net premium, taxes): settle matching pairs
+            // in the same proportion so no zero-sum remittance is left to disburse.
+            var ratio = amount / invoice.TotalAmount;
+            var creditPayables = await db.Set<Payable>()
+                .Where(p => p.InvoiceId == credit.Id && (p.Status == "Open" || p.Status == "PartiallyPaid"))
+                .ToListAsync(ct);
+            foreach (var creditPayable in creditPayables)
+            {
+                var match = invoicePayables.FirstOrDefault(p =>
+                    p.GlAccountId == creditPayable.GlAccountId
+                    && p.CarrierId == creditPayable.CarrierId
+                    && p.PayeeId == creditPayable.PayeeId
+                    && p.PayeeName == creditPayable.PayeeName
+                    && p.Amount - p.PaidAmount > 0);
+                if (match == null) continue;
+                var offset = Math.Min(
+                    Math.Min(match.Amount - match.PaidAmount, -(creditPayable.Amount - creditPayable.PaidAmount)),
+                    Math.Round(match.Amount * ratio, 2, MidpointRounding.AwayFromZero));
+                if (offset <= 0) continue;
+                match.PaidAmount += offset;
+                match.Status = match.PaidAmount >= match.Amount - 0.005m ? "Paid" : "PartiallyPaid";
+                creditPayable.PaidAmount -= offset;
+                creditPayable.Status = creditPayable.PaidAmount <= creditPayable.Amount + 0.005m ? "Paid" : "PartiallyPaid";
+            }
+
+            db.Set<CreditNoteApplication>().Add(new CreditNoteApplication
+            {
+                TenantId = 1,
+                CreditInvoiceId = credit.Id,
+                InvoiceId = invoice.Id,
+                Amount = amount,
+                Reason = reason.Length > 200 ? reason[..200] : reason,
+                CreatedBy = userId,
+                CreatedAt = DateTime.UtcNow,
+            });
+            totalApplied += amount;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result<decimal>.Success(totalApplied);
+    }
+
     public Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(CancellationToken ct = default)
         => GetInvoicesAsync(null, ct);
 

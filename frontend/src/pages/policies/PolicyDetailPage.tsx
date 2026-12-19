@@ -2786,6 +2786,14 @@ function CancelPolicyModal({
   const requiredInputsComplete = selectedReason
     ? selectedReason.requiredInputTokens.every((token) => reasonInputs[token]?.trim())
     : false
+  const missingReasonInputs = selectedReason
+    ? selectedReason.requiredInputTokens.filter((token) => !reasonInputs[token]?.trim()).map(formatReasonTokenLabel)
+    : []
+  const missingNoticeInputsHint = !selectedReason
+    ? 'Select a reason to issue the notice.'
+    : missingReasonInputs.length > 0
+      ? `Fill in ${missingReasonInputs.join(', ')} to issue the notice.`
+      : null
 
   useEffect(() => {
     if (reasons.length > 0 && !reasonCode) {
@@ -2813,7 +2821,7 @@ function CancelPolicyModal({
 
   return (
     <ActionModal title="Issue Cancellation Notice" onClose={onClose} wide>
-      <form onSubmit={submit} className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
         <div className="space-y-4">
           <Field label="Reason">
             <select
@@ -2905,9 +2913,18 @@ function CancelPolicyModal({
             )}
             {resolvedReason && <p className="mt-3 text-xs" style={{ color: 'var(--ink-2)' }}>{resolvedReason}</p>}
           </div>
-          <ModalActions saving={saving} disabled={!selectedReason || !requiredInputsComplete} onClose={onClose} submitLabel="Issue Notice" danger />
         </div>
         <LegalGuidancePanel guidance={guidance} mode="Cancellation" />
+        <ModalActions
+          saving={saving}
+          disabled={!selectedReason || !requiredInputsComplete}
+          hint={missingNoticeInputsHint}
+          onClose={onClose}
+          submitLabel="Issue Notice"
+          danger
+          sticky
+          className="xl:col-span-2"
+        />
       </form>
     </ActionModal>
   )
@@ -3006,7 +3023,7 @@ function NonRenewPolicyModal({
 
   return (
     <ActionModal title="Issue Non-Renewal Notice" onClose={onClose} wide>
-      <form onSubmit={submit} className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
         <div className="space-y-4">
           <Field label="Non-Renewal Effective Date">
             <input type="date" required value={nonRenewedDate} onChange={(e) => setNonRenewedDate(e.target.value)} className={inputClass} />
@@ -3063,9 +3080,17 @@ function NonRenewPolicyModal({
             </div>
           </div>
           <ComplianceChecklist items={checklist} onChange={setChecklist} purpose="non-renewal transaction" />
-          <ModalActions saving={saving} disabled={!checklistComplete} onClose={onClose} submitLabel="Issue Notice" />
         </div>
         <LegalGuidancePanel guidance={guidance} mode="Non-renewal" />
+        <ModalActions
+          saving={saving}
+          disabled={!checklistComplete}
+          hint={checklistComplete ? null : 'Complete the compliance checklist to issue the notice.'}
+          onClose={onClose}
+          submitLabel="Issue Notice"
+          sticky
+          className="xl:col-span-2"
+        />
       </form>
     </ActionModal>
   )
@@ -3183,9 +3208,34 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-function ModalActions({ saving, disabled = false, onClose, submitLabel, danger = false }: { saving: boolean; disabled?: boolean; onClose: () => void; submitLabel: string; danger?: boolean }) {
+function ModalActions({
+  saving,
+  disabled = false,
+  onClose,
+  submitLabel,
+  danger = false,
+  hint,
+  sticky = false,
+  className = '',
+}: {
+  saving: boolean
+  disabled?: boolean
+  onClose: () => void
+  submitLabel: string
+  danger?: boolean
+  /** Shown beside the buttons, e.g. what is still missing while the submit button is disabled. */
+  hint?: string | null
+  /** Pins the buttons to the bottom of a scrolling modal so tall side panels can't push them out of view. */
+  sticky?: boolean
+  className?: string
+}) {
   return (
-    <div className="sims-modal-foot -mx-5 -mb-5 mt-4">
+    <div className={`sims-modal-foot -mx-5 -mb-5 mt-4 ${sticky ? 'sticky bottom-0 z-10' : ''} ${className}`}>
+      {hint && (
+        <span role="status" className="mr-auto text-xs" style={{ color: 'var(--warn-fg)' }}>
+          {hint}
+        </span>
+      )}
       <button type="button" onClick={onClose} className="sd-btn outline">
         Close
       </button>
