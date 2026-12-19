@@ -43,6 +43,7 @@ export type DocumentType =
   | 'IssuedPolicyPacket'
   | 'ProofOfNotice'
   | 'ReinstatementApproval'
+  | 'DiligentEffort'
 
 export interface Attachment {
   id: string
@@ -105,13 +106,14 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   IssuedPolicyPacket: 'Issued Policy Packet',
   ProofOfNotice: 'Proof of Notice',
   ReinstatementApproval: 'Reinstatement Approval',
+  DiligentEffort: 'Diligent Effort',
 }
 
 export const DOCUMENT_TYPES_BY_ENTITY: Record<DocumentEntityType, DocumentType[]> = {
   Submission: [
     'Application', 'SupplementalApplication', 'SignedApplication', 'StatementOfValues',
     'LossRuns', 'PriorPolicy', 'FinancialStatements', 'CreditReport', 'CabReport', 'Mvr',
-    'ProposalQuoteLetter', 'Declination', 'UnderwritingMemo', 'Correspondence', 'Other',
+    'ProposalQuoteLetter', 'Declination', 'UnderwritingMemo', 'DiligentEffort', 'Correspondence', 'Other',
   ],
   Policy: [
     'IssuedPolicyPacket', 'PolicyPacketPreview', 'DeclarationsPage', 'PolicyForm', 'Endorsement', 'Binder', 'CertificateOfInsurance',

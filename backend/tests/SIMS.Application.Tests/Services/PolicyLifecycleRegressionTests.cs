@@ -635,6 +635,7 @@ public class PolicyLifecycleRegressionTests
             DiligentSearchRequired = true,
             AffidavitRequired = true,
         });
+        db.Add(DiligentEffortAttachment(fixture));
         await db.SaveChangesAsync();
         var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
 
@@ -710,6 +711,79 @@ public class PolicyLifecycleRegressionTests
         Assert.True(Assert.Single(invoicing.BindRequests).IsFilingState);
         Assert.True((await db.Set<Quote>().SingleAsync(q => q.Id == fixture.Quote.Id)).IsFilingState);
     }
+
+    [Fact]
+    public async Task QuoteBind_BlocksWhenStateRequiresDiligentEffortAndNoneIsUploaded()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        db.Add(DiligentEffortSetup(fixture.Insured.State));
+        await db.SaveChangesAsync();
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var bind = BindRequest();
+        bind.BindSubjectToOpenRequirements = true;
+        var result = await quoteService.BindAsync(fixture.Quote.Id, bind, UserAccessScope.All(fixture.UserId));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("DILIGENT_EFFORT_MISSING", result.ErrorCode);
+        Assert.Empty(await db.Set<Policy>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task QuoteBind_BindsWhenRequiredDiligentEffortIsOnTheSubmission()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        db.Add(DiligentEffortSetup(fixture.Insured.State));
+        db.Add(DiligentEffortAttachment(fixture));
+        await db.SaveChangesAsync();
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task QuoteBind_DiligentEffortIsNotRequiredWhereTheStateSetupDoesNotAskForIt()
+    {
+        await using var db = CreateDb();
+        var fixture = await SeedBindableQuoteAsync(db);
+        var setup = DiligentEffortSetup(fixture.Insured.State);
+        setup.DiligentSearchRequired = false;
+        db.Add(setup);
+        await db.SaveChangesAsync();
+        var quoteService = CreateQuoteService(db, new RecordingInvoicingService());
+
+        var result = await quoteService.BindAsync(fixture.Quote.Id, BindRequest(), UserAccessScope.All(fixture.UserId));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+    }
+
+    private static SurplusLinesStateSetup DiligentEffortSetup(string state) => new()
+    {
+        StateCode = state,
+        IsActive = true,
+        EffectiveDate = new DateOnly(2026, 1, 1),
+        LicenseHolderType = "SMM",
+        FilingBrokerName = "SMM",
+        LicenseNumber = "SL-1",
+        LicenseState = state,
+        DiligentSearchRequired = true,
+    };
+
+    private static Attachment DiligentEffortAttachment(QuoteFixture fixture) => new()
+    {
+        SubmissionId = fixture.Submission.Id,
+        EntityType = DocumentEntityType.Submission,
+        DocumentType = DocumentType.DiligentEffort,
+        FileName = "declinations.pdf",
+        BlobPath = "declinations.pdf",
+        ContentType = "application/pdf",
+        FileSizeBytes = 100,
+        UploadedById = fixture.UserId,
+    };
 
     [Fact]
     public async Task QuoteBind_FilingStateBlocksWhenSlTaxIsNotLinked()

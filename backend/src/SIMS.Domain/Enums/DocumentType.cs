@@ -51,6 +51,11 @@ public enum DocumentType
 
     // ── Intake ────────────────────────────────────────────────────────────────
     AccountSummary,
+
+    // ── Surplus lines ─────────────────────────────────────────────────────────
+    // Appended (stored as int): diligent-effort / declination evidence a state's SL setup
+    // requires before a non-admitted placement can bind (WS12).
+    DiligentEffort,
 }
 
 public enum DocumentEntityType

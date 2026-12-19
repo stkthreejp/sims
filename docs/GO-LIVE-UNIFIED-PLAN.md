@@ -221,12 +221,13 @@ Unchanged core build (earned-premium calculator pro-rata/short-rate/flat, method
 - [ ] Regression list additionally asserts: commission chargeback at the rate paid; `AppliesToFlatCancellations` semantics per Q5 once decided.
 
 ### WS12 — Surplus-lines compliance (P0 fail-closed + P1 filing surface)
-Unchanged items (SL document merge; diligent-effort bind blocker; SL filing report). **Additions (2026-07-04):**
+Unchanged items (SL document merge; SL filing report). **Additions (2026-07-04):**
+- [x] **Diligent-effort bind blocker** — DONE 2026-12-19: where the state's SL setup has `DiligentSearchRequired`, bind is hard-blocked (`DILIGENT_EFFORT_MISSING`, no bind-subject-to) until a "Diligent Effort" document is on the submission. GA has the flag off (Jeremiah 2026-12-16), so GA binds are unaffected. The post-bind Diligent Search / Affidavit tasks still fire for filing follow-up.
 - [x] **Fail-closed SL tax** — DONE 2026-12-16 (`SurplusLinesComplianceGuard`): bind, policy issue and endorsement issue are blocked when no active SL setup covers the home state (the insured's state) for the program/carrier/LOB on the date (`SURPLUS_LINES_SETUP_MISSING`). Where the setup has `FilingRequired`, the filing license must be present and in date, the linked SL tax (and stamping, if linked) must be the right category, and the fee engine must actually charge them for the premium (`SURPLUS_LINES_TAX_NOT_CHARGED`).
 - [x] Wire `SurplusLinesStateSetup.FilingRequired` → `quote.IsFilingState` (W17) — DONE 2026-12-16: the setup sets the flag at quote create/update and again at bind (the quote-form checkbox is gone); the endorsement invoice uses the setup's flag; policy issue is blocked on a bound flag that disagrees with the setup (`SURPLUS_LINES_FILING_MISMATCH`).
 - [x] SL fee-link **category check** (W19) — DONE 2026-12-16: enforced on SL setup save (and filing setups must link an SL tax fee) and again at bind.
 - [ ] Note: the fee-engine LicenseType trap that silently removes SL tax is fixed in WS5-R Batch 1.
-- Shipped 2026-08-01 (supporting, not the fail-closed core): state-aware SL wording merge tags on policy docs (21c8117); post-bind Diligent Search / Affidavit follow-up **tasks** from the state setup flags (39ab3b6) — these are follow-ups, not a bind blocker, so the diligent-effort bind blocker above is still open; dead SL-setup payee/vendor fields removed from the UI (1406470).
+- Shipped 2026-08-01 (supporting, not the fail-closed core): state-aware SL wording merge tags on policy docs (21c8117); post-bind Diligent Search / Affidavit follow-up **tasks** from the state setup flags (39ab3b6) — these are follow-ups (the bind blocker shipped 2026-12-19, above); dead SL-setup payee/vendor fields removed from the UI (1406470).
 - [ ] (P2) Cleanup migration: drop the dormant SL-setup payee/vendor columns (`CreateFilingPayable`, `StatePayeeId`, `FilingPayeeId`, `FilingFrequency`, `FilingMethod`, `FilingPortalUrl`, `FilingDueDayOfMonth`, `FilingPaymentTermsDays`).
 
 ### WS13 — Issuance & notice compliance (P1)

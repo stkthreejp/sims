@@ -79,6 +79,21 @@ public class BindRequirementsService : IBindRequirementsService
                 .Where(s => s.IsActive && !s.IsDeleted)
                 .ToListAsync(ct);
             var setup = SurplusLinesSetupResolver.Resolve(candidates, state, quote.ProgramId, quote.CarrierId, quote.LineOfBusiness, bindDate);
+            // Diligent effort (WS12): where the state requires it, the declinations / diligent-search
+            // evidence must be on the submission before binding. No bind-subject-to: it is a
+            // pre-placement requirement for a surplus lines risk.
+            if (setup is { DiligentSearchRequired: true } && quote.SubmissionId != Guid.Empty)
+            {
+                var hasEvidence = await _db.Set<Attachment>()
+                    .AsNoTracking()
+                    .AnyAsync(a => a.SubmissionId == quote.SubmissionId && !a.IsDeleted
+                        && a.DocumentType == DocumentType.DiligentEffort, ct);
+                if (!hasEvidence)
+                    issues.Add(new("DILIGENT_EFFORT_MISSING", "SurplusLines", $"{state} diligent effort",
+                        $"{state} requires diligent effort for surplus lines placements. Upload the diligent effort / declinations on the submission's Documents tab (type \"Diligent Effort\") before binding."
+                        + (string.IsNullOrWhiteSpace(setup.DiligentSearchNotes) ? "" : $" State notes: {setup.DiligentSearchNotes}"), false));
+            }
+
             var brokerLicense = setup?.CompanyLicense;
             if (brokerLicense is not null && (!brokerLicense.IsActive || brokerLicense.IsDeleted
                 || (brokerLicense.ExpirationDate.HasValue && brokerLicense.ExpirationDate.Value < bindDate)))
